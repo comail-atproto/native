@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { SettingsSection, SettingItem, RadioGroup, ToggleSwitch } from './settings-section';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useSettingsStore, type ThemeMode, type FontSize, type Density } from '../../stores/settings-store';
 import { useLocaleStore } from '../../stores/locale-store';
@@ -23,7 +24,8 @@ const PREVIEW_ROWS = [
 
 function DensityPreview({ density }: { density: Density }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const cfg = DENSITY_PREVIEW[density];
   return (
     <View style={styles.densityPreview}>
@@ -81,7 +83,8 @@ function DensityPreview({ density }: { density: Density }) {
 
 export function AppearanceSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const theme = useSettingsStore((s) => s.theme);
   const t = useLocaleStore((s) => s.t);
   const setTheme = useSettingsStore((s) => s.setTheme);
@@ -172,7 +175,7 @@ export function AppearanceSettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   densityPreview: {
     marginTop: spacing.md,

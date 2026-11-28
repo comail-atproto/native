@@ -8,7 +8,8 @@ import {
   ScrollView,
 } from 'react-native';
 import { X } from '../icons';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useContactsStore } from '../../stores/contacts-store';
 import { useLocaleStore } from '../../stores/locale-store';
@@ -46,7 +47,8 @@ function flattenContactEmails(): Suggestion[] {
 // buildParticipantMap on save (see lib/calendar-participants).
 export function ParticipantInput({ attendees, onAdd, onRemove }: ParticipantInputProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [draft, setDraft] = React.useState('');
   const [allSuggestions] = React.useState(() => flattenContactEmails());
@@ -148,7 +150,7 @@ export function ParticipantInput({ attendees, onAdd, onRemove }: ParticipantInpu
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { gap: spacing.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

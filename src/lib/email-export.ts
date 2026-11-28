@@ -216,6 +216,15 @@ async function downloadInto(
   }
 }
 
+async function privateBlobInto(blobId: string, dest: File, parent: Directory, accountId?: string): Promise<File> {
+  ensureDir(parent);
+  const bytes = new Uint8Array(await jmapClient.fetchBlobArrayBuffer(blobId, undefined, undefined, accountId));
+  if (dest.exists) dest.delete();
+  dest.create();
+  dest.write(bytes);
+  return dest;
+}
+
 /** Download a blob into the exports cache directory (caller cleans up). */
 export async function cacheBlobFile(
   blobId: string,
@@ -226,6 +235,7 @@ export async function cacheBlobFile(
   void sweepStaleExportFiles();
   const dir = exportsDir();
   const dest = new File(dir, filename);
+  if (jmapClient.isPDSMail) return privateBlobInto(blobId, dest, dir, accountId);
   const url = getDownloadUrl(blobId, filename, mimeType, accountId);
   return downloadInto(url, dest, dir);
 }
@@ -281,6 +291,11 @@ export async function downloadAttachment(
     : safeAttachmentName(name, type);
   const mimeType = type || 'application/octet-stream';
   const dest = new File(Paths.document, filename);
+  if (jmapClient.isPDSMail) {
+    const downloaded = await privateBlobInto(blobId, dest, Paths.document, accountId);
+    await offerSavedFile(downloaded, filename, mimeType);
+    return;
+  }
   const url = getDownloadUrl(blobId, filename, mimeType, accountId);
   const downloaded = await downloadInto(url, dest, Paths.document);
   await offerSavedFile(downloaded, filename, mimeType);
@@ -336,6 +351,7 @@ export async function cachePreviewFile(
   void sweepStaleExportFiles();
   const dir = newPreviewDir();
   const filename = safeAttachmentName(name, type);
+  if (jmapClient.isPDSMail) return privateBlobInto(blobId, new File(dir, filename), dir, accountId);
   const url = getDownloadUrl(blobId, filename, type || 'application/octet-stream', accountId);
   try {
     return await downloadInto(url, new File(dir, filename), dir);
@@ -447,6 +463,7 @@ async function authedBlobFetch(url: string): Promise<Response> {
 }
 
 export async function fetchRawEmail(blobId: string, accountId?: string): Promise<string> {
+  if (jmapClient.isPDSMail) return new TextDecoder().decode(await jmapClient.fetchBlobArrayBuffer(blobId, 'email.eml', RFC822, accountId));
   const url = getDownloadUrl(blobId, 'email.eml', RFC822, accountId);
   const r = await authedBlobFetch(url);
   return r.text();
@@ -459,6 +476,7 @@ export async function fetchBlobBytes(
   type: string | undefined,
   accountId?: string,
 ): Promise<Uint8Array> {
+  if (jmapClient.isPDSMail) return new Uint8Array(await jmapClient.fetchBlobArrayBuffer(blobId, name, type, accountId));
   const url = getDownloadUrl(blobId, name ?? 'blob', type ?? 'application/octet-stream', accountId);
   const r = await authedBlobFetch(url);
   return new Uint8Array(await r.arrayBuffer());

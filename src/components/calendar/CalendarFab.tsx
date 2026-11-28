@@ -2,9 +2,9 @@ import React from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CalendarPlus, CircleCheck, Plus } from '../icons';
-import { componentSizes, radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { componentSizes, radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
 import { useColors } from '../../theme/colors';
-import { useAnimDuration } from '../../theme/dynamic';
+import { useAnimDuration, useTypography } from '../../theme/dynamic';
 import { useLocaleStore } from '../../stores/locale-store';
 
 interface CalendarFabProps {
@@ -20,7 +20,8 @@ interface CalendarFabProps {
  */
 export function CalendarFab({ onNewEvent, onNewTask }: CalendarFabProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [open, setOpen] = React.useState(false);
   const progress = React.useRef(new Animated.Value(0)).current;
@@ -107,10 +108,10 @@ export function CalendarFab({ onNewEvent, onNewTask }: CalendarFabProps) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     scrim: {
-      ...StyleSheet.absoluteFillObject,
+      ...StyleSheet.absoluteFill,
       backgroundColor: 'rgba(0,0,0,0.55)',
       zIndex: 20,
     },

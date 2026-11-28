@@ -6,7 +6,8 @@ import * as Sharing from 'expo-sharing';
 import { SettingsSection, SettingItem, Select, ToggleSwitch } from './settings-section';
 import Button from '../Button';
 import Dialog from '../Dialog';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useSettingsStore } from '../../stores/settings-store';
 import { useLocaleStore } from '../../stores/locale-store';
@@ -22,7 +23,8 @@ interface StorageSettingsProps {
 /** Settings → Storage & backup: offline mail, settings export/import, reset. */
 export function StorageSettings({ onOpenTroubleshooting }: StorageSettingsProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const hydrated = useSettingsStore((s) => s.hydrated);
   const hydrate = useSettingsStore((s) => s.hydrate);
@@ -270,7 +272,7 @@ export function StorageSettings({ onOpenTroubleshooting }: StorageSettingsProps)
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { gap: spacing.xxl },
     usageCard: {

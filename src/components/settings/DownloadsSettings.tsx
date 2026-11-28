@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { RotateCcw } from '../icons';
 import { SettingsSection, SettingItem, RadioGroup, ToggleSwitch } from './settings-section';
 import Input from '../Input';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useSettingsStore, type SpaceReplacement, type PostExportAction } from '../../stores/settings-store';
 import {
@@ -23,7 +24,8 @@ const SAMPLE_ATTACHMENT = { name: 'Rechnung 2026.pdf', type: 'application/pdf' }
 
 export function DownloadsSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const hydrated = useSettingsStore((s) => s.hydrated);
   const t = useLocaleStore((s) => s.t);
   const hydrate = useSettingsStore((s) => s.hydrate);
@@ -162,7 +164,7 @@ function TokenList({
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     group: { gap: spacing.sm },
     resetRow: {

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 
 const directories: string[] = [];
 const signing = await import(pathToFileURL(resolve('scripts/ios-signing.mjs')).href);
@@ -55,4 +57,33 @@ it('preserves a profile changed by another process before cleanup', () => {
 
   expect(readFileSync(paths[0], 'utf8')).toBe('concurrent profile');
   expect(existsSync(paths[1])).toBe(false);
+});
+
+it.skipIf(process.platform !== 'darwin')('decodes a signed profile using only the build keychain', () => {
+  const { state } = fixture();
+  const keychain = join(state, 'decode.keychain-db');
+  const password = randomUUID();
+  const subject = `comail-cms-test-${randomUUID()}`;
+  const certificate = join(state, 'certificate.pem');
+  const key = join(state, 'key.pem');
+  const profile = join(state, 'profile.plist');
+  const message = join(state, 'profile.cms');
+  const data = '<?xml version="1.0"?><plist version="1.0"><dict><key>UUID</key><string>synthetic-profile</string></dict></plist>';
+  const run = (command: string, args: string[]) => execFileSync(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+  run('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    '-subj', `/CN=${subject}`, '-keyout', key, '-out', certificate]);
+  writeFileSync(profile, data);
+  run('/usr/bin/openssl', ['smime', '-sign', '-binary', '-nodetach', '-in', profile,
+    '-signer', certificate, '-inkey', key, '-outform', 'DER', '-out', message]);
+  run('/usr/bin/security', ['create-keychain', '-p', password, keychain]);
+  try {
+    run('/usr/bin/security', ['unlock-keychain', '-p', password, keychain]);
+    expect(signing.decodeProfile(readFileSync(message), keychain)).toBe(data);
+    // CMS decoding imports its signer; it must stay in the disposable keychain.
+    expect(run('/usr/bin/security', ['find-certificate', '-c', subject, '-p', keychain]).toString())
+      .toContain('BEGIN CERTIFICATE');
+    expect(() => signing.decodeProfile(Buffer.from('invalid CMS'), keychain)).toThrow('security cms failed');
+  } finally {
+    run('/usr/bin/security', ['delete-keychain', keychain]);
+  }
 });

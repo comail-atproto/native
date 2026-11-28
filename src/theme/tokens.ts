@@ -304,27 +304,29 @@ export const radius = {
   xs: 4, sm: 6, md: 8, lg: 12, xl: 16, full: 9999,
 } as const;
 
-export const fonts = {
-  body: 'AtkinsonHyperlegible',
-  bodyBold: 'AtkinsonHyperlegible-Bold',
-  heading: 'YoungSerif',
+export const typography = {
+  h1: { fontSize: 24, fontWeight: '700' as const, lineHeight: 32 },
+  h2: { fontSize: 20, fontWeight: '700' as const, lineHeight: 28 },
+  h3: { fontSize: 18, fontWeight: '600' as const, lineHeight: 28 },
+  body: { fontSize: 14, fontWeight: '400' as const, lineHeight: 20 },
+  bodyMedium: { fontSize: 14, fontWeight: '500' as const, lineHeight: 20 },
+  bodySemibold: { fontSize: 14, fontWeight: '600' as const, lineHeight: 20 },
+  bodyBold: { fontSize: 14, fontWeight: '700' as const, lineHeight: 20 },
+  base: { fontSize: 16, fontWeight: '400' as const, lineHeight: 24 },
+  baseMedium: { fontSize: 16, fontWeight: '500' as const, lineHeight: 24 },
+  caption: { fontSize: 12, fontWeight: '400' as const, lineHeight: 16 },
+  captionMedium: { fontSize: 12, fontWeight: '500' as const, lineHeight: 16 },
+  small: { fontSize: 10, fontWeight: '500' as const, lineHeight: 14 },
+  tabLabel: { fontSize: 10, fontWeight: '500' as const, lineHeight: 14 },
 } as const;
 
-export const typography = {
-  h1: { fontFamily: fonts.heading, fontSize: 24, fontWeight: '400' as const, lineHeight: 32 },
-  h2: { fontFamily: fonts.heading, fontSize: 20, fontWeight: '400' as const, lineHeight: 28 },
-  h3: { fontFamily: fonts.heading, fontSize: 18, fontWeight: '400' as const, lineHeight: 28 },
-  body: { fontFamily: fonts.body, fontSize: 14, fontWeight: '400' as const, lineHeight: 20 },
-  bodyMedium: { fontFamily: fonts.bodyBold, fontSize: 14, fontWeight: '700' as const, lineHeight: 20 },
-  bodySemibold: { fontFamily: fonts.bodyBold, fontSize: 14, fontWeight: '700' as const, lineHeight: 20 },
-  bodyBold: { fontFamily: fonts.bodyBold, fontSize: 14, fontWeight: '700' as const, lineHeight: 20 },
-  base: { fontFamily: fonts.body, fontSize: 16, fontWeight: '400' as const, lineHeight: 24 },
-  baseMedium: { fontFamily: fonts.bodyBold, fontSize: 16, fontWeight: '700' as const, lineHeight: 24 },
-  caption: { fontFamily: fonts.body, fontSize: 12, fontWeight: '400' as const, lineHeight: 16 },
-  captionMedium: { fontFamily: fonts.bodyBold, fontSize: 12, fontWeight: '700' as const, lineHeight: 16 },
-  small: { fontFamily: fonts.body, fontSize: 10, fontWeight: '400' as const, lineHeight: 14 },
-  tabLabel: { fontFamily: fonts.bodyBold, fontSize: 10, fontWeight: '700' as const, lineHeight: 14 },
-} as const;
+export type Typography = {
+  [Role in keyof typeof typography]: {
+    fontSize: number; lineHeight: number;
+    fontWeight: '400' | '500' | '600' | '700';
+    fontFamily?: string;
+  };
+};
 
 export const componentSizes = {
   avatarSm: 32, avatarMd: 40, avatarLg: 48,

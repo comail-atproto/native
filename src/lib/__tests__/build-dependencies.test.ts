@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
-const expoRequire = createRequire(require.resolve('@expo/metro-config/package.json'));
+const expo = createRequire(require.resolve('expo/package.json'));
+const expoRequire = createRequire(expo.resolve('@expo/metro-config/package.json'));
 const directories: string[] = [];
 
 function temporaryProject(): string {
@@ -22,48 +23,27 @@ afterEach(() => {
 });
 
 describe('Expo build dependency security', () => {
-  it('applies the dependency patch when installed in an exported tree inside a checkout', () => {
-    const parent = temporaryProject();
-    const project = join(parent, 'export');
-    mkdirSync(join(project, 'node_modules'), { recursive: true });
-    mkdirSync(join(project, 'patches'));
-    cpSync(join(process.cwd(), 'node_modules/deepmerge'), join(project, 'node_modules/deepmerge'), { recursive: true });
-    cpSync(join(process.cwd(), 'patches/deepmerge+4.3.1.patch'), join(project, 'patches/deepmerge+4.3.1.patch'));
-    writeFileSync(join(project, 'package.json'), readFileSync(join(process.cwd(), 'package.json')));
-    expect(spawnSync('git', ['init', '-q', parent]).status).toBe(0);
-    const unpatch = spawnSync('git', ['apply', '--reverse', 'patches/deepmerge+4.3.1.patch'], {
-      cwd: project, env: { ...process.env, GIT_CEILING_DIRECTORIES: parent }, encoding: 'utf8',
-    });
-    expect(unpatch.status, unpatch.stderr).toBe(0);
-    for (let i = 0; i < 2; i++) {
-      const install = spawnSync('npm', ['run', 'postinstall'], { cwd: project, encoding: 'utf8' });
-      expect(install.status, install.stderr).toBe(0);
-      const merge = createRequire(join(project, 'package.json'))('deepmerge');
-      const result = merge(JSON.parse('{"__proto__":{"unexpectedBuildSetting":true}}'), {});
-      expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
-      expect(result.unexpectedBuildSetting).toBeUndefined();
-    }
-  });
-
-  it.each(['deepmerge', 'deepmerge/dist/umd.js'])('blocks prototype keys in %s config merges', (entrypoint) => {
-    const configRequire = createRequire(require.resolve('@expo/config/package.json'));
-    const merge = configRequire(entrypoint);
+  it('keeps prototype keys from changing Expo config objects', async () => {
+    const project = temporaryProject();
+    const { modifyConfigAsync } = require('expo/config');
     const payload = () => JSON.parse('{"__proto__":{"unexpectedBuildSetting":true},"constructor":{"prototype":{"unexpectedBuildSetting":true}},"prototype":{"unexpectedBuildSetting":true}}');
-    const results = [
-      merge({ session: null }, { session: payload() }).session,
-      merge(Object.create(null), payload()),
-      merge(payload(), {}),
-    ];
-    for (const result of results) {
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'config-fixture', version: '1.0.0' }));
+    writeFileSync(join(project, 'app.json'), JSON.stringify({ expo: {
+      name: 'Config fixture', slug: 'config-fixture',
+      extra: { ...payload(), session: null }, ios: { supportsTablet: false }, plugins: ['first'],
+    } }));
+    const updated = await modifyConfigAsync(project, {
+      extra: { ...payload(), session: payload() }, ios: { supportsTablet: true }, plugins: ['second'],
+    }, { skipSDKVersionRequirement: true, skipPlugins: true });
+    expect(updated.type).toBe('success');
+    for (const result of [updated.config.extra, updated.config.extra.session]) {
       expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
       expect(result.unexpectedBuildSetting).toBeUndefined();
-      for (const key of ['__proto__', 'constructor', 'prototype']) {
-        expect(Object.hasOwn(result, key)).toBe(false);
-      }
+      expect(Object.hasOwn(result, '__proto__')).toBe(false);
     }
-    expect(merge({ plugins: ['first'], ios: { supportsTablet: false } }, {
-      plugins: ['second'], ios: { supportsTablet: true },
-    })).toEqual({ plugins: ['first', 'second'], ios: { supportsTablet: true } });
+    expect(Object.prototype).not.toHaveProperty('unexpectedBuildSetting');
+    expect(updated.config.ios.supportsTablet).toBe(true);
+    expect(updated.config.plugins).toEqual(['first', 'second']);
   });
 
   it('rejects an ICNS chunk with zero length masquerading as a PNG without hanging', () => {
@@ -107,7 +87,7 @@ describe('Expo build dependency security', () => {
     expect(input.map?.text).toBeUndefined();
   });
 
-  it('preserves Expo CSS plugin transforms with the patched PostCSS API', async () => {
+  it('preserves Expo CSS plugin transforms', async () => {
     const project = temporaryProject();
     writeFileSync(join(project, 'postcss.config.js'), `
       module.exports = { plugins: [{

@@ -1,9 +1,11 @@
 import standard from '../../assets/comail/theme-default.json';
 import spooky from '../../assets/comail/theme-spooky.json';
+import { typography, type Typography } from './tokens';
 import { BUILTIN_THEMES, type BuiltinTheme, type PaletteOverride } from './builtin-themes';
 
 export interface AppTheme extends BuiltinTheme {
   colorScheme?: 'light' | 'dark';
+  typography?: Typography;
 }
 
 // Adapt the pinned site palette to native roles without changing the generated
@@ -13,18 +15,18 @@ function palette(theme: typeof standard, scheme: 'light' | 'dark'): PaletteOverr
   const ui = docs[scheme];
   const seasonal = theme.name === 'halloween';
   const dark = seasonal || scheme === 'dark';
-  const primary = dark ? brand.lightBlue : brand.darkestBlue;
+  const primary = brand.lightBlue;
   const secondaryText = seasonal ? semantic.muted : ui.gray3;
   const surface = dark ? ui.bgInlineCode : semantic.surface;
   return {
     primary, primaryDark: primary, primaryLight: ui.textAccent,
-    primaryForeground: dark ? ui.bg : '#ffffff',
+    primaryForeground: seasonal ? ui.bg : brand.darkestBlue,
     primaryBg: ui.accentLow, primaryBgHover: ui.bgInlineCode, primaryBorder: ui.textAccent,
-    background: ui.bg, surface, surfaceHover: ui.bgInlineCode, surfaceActive: ui.gray6,
+    background: dark ? ui.bg : semantic.surface, surface, surfaceHover: ui.bgInlineCode, surfaceActive: ui.gray6,
     card: surface, cardForeground: ui.text,
     text: ui.text, textSecondary: secondaryText, textMuted: secondaryText,
-    textInverse: ui.bg, textLink: dark ? ui.textAccent : '#1a5e6f',
-    border: secondaryText, borderLight: ui.hairline, borderFocus: ui.textAccent,
+    textInverse: ui.bg, textLink: ui.textAccent,
+    border: seasonal ? secondaryText : ui.hairline, borderLight: ui.hairline, borderFocus: ui.textAccent,
     error: dark ? '#f87171' : '#b23b30',
     errorBg: dark ? '#450a0a' : '#fef2f2',
     unread: ui.textAccent, read: secondaryText,
@@ -41,17 +43,26 @@ function palette(theme: typeof standard, scheme: 'light' | 'dark'): PaletteOverr
 export const DEFAULT_THEME_ID = 'builtin-comail';
 export const SPOOKY_THEME_ID = 'builtin-comail-spooky';
 
+const COMAIL_TYPOGRAPHY = Object.fromEntries(Object.entries(typography).map(([role, style]) => [role, {
+  ...style,
+  fontFamily: role.startsWith('h') ? 'YoungSerif'
+    : style.fontWeight === '400' ? 'AtkinsonHyperlegible' : 'AtkinsonHyperlegibleBold',
+  fontWeight: '400',
+}])) as Typography;
+
 const COMAIL_THEMES: AppTheme[] = [
   {
     id: DEFAULT_THEME_ID,
     name: 'Comail',
-    description: 'Sage paper, Cammie blue and charcoal after dark.',
+    typography: COMAIL_TYPOGRAPHY,
+    description: 'Paper White, Cammie Blue and charcoal after dark.',
     light: palette(standard, 'light'),
     dark: palette(standard, 'dark'),
   },
   {
     id: SPOOKY_THEME_ID,
     name: 'Comail Spooky',
+    typography: COMAIL_TYPOGRAPHY,
     description: 'Seasonal charcoal, pumpkin orange and warm cream.',
     colorScheme: 'dark',
     light: palette(spooky, 'light'),

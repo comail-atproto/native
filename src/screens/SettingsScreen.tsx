@@ -12,7 +12,8 @@ import {
   Database, Bug, Scale,
   type AppIcon,
 } from '../components/icons';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 import { ReadingSettings } from '../components/settings/ReadingSettings';
 import { NotificationSettings } from '../components/settings/NotificationSettings';
@@ -193,17 +194,33 @@ function groupTabs(only: ReadonlySet<Tab> | null) {
 interface SettingsScreenProps {
   onLogout?: () => void;
   onBack?: () => void;
-  onTabSelect?: (tab: Tab) => void;
+  onTabSelect?: (tab: Tab, highlight?: string) => void;
+  initialTab?: Tab;
+  initialHighlight?: string;
 }
 
-export default function SettingsScreen({ onLogout, onBack, onTabSelect }: SettingsScreenProps) {
+export default function SettingsScreen({ onLogout, onBack, onTabSelect, initialTab, initialHighlight }: SettingsScreenProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
-  const [selectedTab, setSelectedTab] = useState<Tab | null>(null);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
+  const [selectedTab, setSelectedTab] = useState<Tab | null>(initialTab ?? null);
   const { isSplit } = useLayout();
   const [searchQuery, setSearchQuery] = useState('');
   // A tapped search result: its pane scrolls to the setting and flashes it.
-  const [pendingHighlight, setPendingHighlight] = useState<{ tab: Tab; label: string } | null>(null);
+  const [pendingHighlight, setPendingHighlight] = useState<{ tab: Tab; label: string } | null>(initialTab && initialHighlight ? { tab: initialTab, label: initialHighlight } : null);
+  const selectPage = React.useCallback((tab: Tab, highlight?: string) => {
+    if (!isSplit && onTabSelect) { onTabSelect(tab, highlight); return; }
+    setSelectedTab(tab);
+    setPendingHighlight(highlight ? { tab, label: highlight } : null);
+  }, [isSplit, onTabSelect]);
+  // Move a tablet pane onto the native stack when the window narrows.
+  useEffect(() => {
+    if (!isSplit && !initialTab && selectedTab && onTabSelect) {
+      onTabSelect(selectedTab, pendingHighlight?.label);
+      setSelectedTab(null);
+      setPendingHighlight(null);
+    }
+  }, [isSplit, initialTab, selectedTab, onTabSelect, pendingHighlight]);
   const paneScrollRef = React.useRef<ScrollView>(null);
   const paneContentRef = React.useRef<View>(null);
   // Subscribe to locale so labels re-render when the user picks a different language.
@@ -226,12 +243,12 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect }: Settin
     return managedAccount ? new Set<Tab>(sharedAccountSettingsTabs(managedAccount.id)) : null;
   }, [managedAccount, session]);
   // The scope belongs to one signed-in account and one visit to Settings.
-  useEffect(() => { clearManagedAccount(); }, [activeAccountId, clearManagedAccount]);
-  useEffect(() => () => clearManagedAccount(), [clearManagedAccount]);
+  useEffect(() => { if (!initialTab) clearManagedAccount(); }, [activeAccountId, clearManagedAccount, initialTab]);
+  useEffect(() => () => { if (!initialTab) clearManagedAccount(); }, [clearManagedAccount, initialTab]);
   const leaveScope = React.useCallback(() => {
     clearManagedAccount();
-    setSelectedTab('account');
-  }, [clearManagedAccount]);
+    selectPage('account');
+  }, [clearManagedAccount, selectPage]);
 
   const unavailableTabs = React.useMemo(() => {
     const set = new Set<Tab>();
@@ -252,8 +269,8 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect }: Settin
     if (!tab || !TABS.some((t) => t.id === tab && t.implemented)) return;
     const scoped = useManagedAccountStore.getState().managedAccount;
     if (scoped && !(sharedAccountSettingsTabs(scoped.id) as string[]).includes(tab)) clearManagedAccount();
-    setSelectedTab(tab as Tab);
-  }, [pendingTab, clearManagedAccount]);
+    selectPage(tab as Tab);
+  }, [pendingTab, clearManagedAccount, selectPage]);
   const groupedTabs = React.useMemo(() => {
     void locale; // dependency: re-translate on locale change
     return groupTabs(scopedTabs).map((g) => ({
@@ -318,13 +335,11 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect }: Settin
 
   // Back from a page opened inside another one returns to that page.
   const closePane = React.useCallback(() => {
+    if (initialTab && onBack) { onBack(); return; }
     setSelectedTab((tab) => TABS.find((def) => def.id === tab)?.parent ?? null);
     setPendingHighlight(null);
-  }, []);
-  const openPage = React.useCallback((tab: Tab) => {
-    setSelectedTab(tab);
-    setPendingHighlight(null);
-  }, []);
+  }, [initialTab, onBack]);
+  const openPage = React.useCallback((tab: Tab) => selectPage(tab), [selectPage]);
 
   // Settings is a tab and stays mounted behind the other tabs, so hardware
   // back is only claimed while it is the focused one.
@@ -372,14 +387,13 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect }: Settin
     if (!tab.implemented) return;
     if (unavailableTabs.has(tab.id)) return;
     Keyboard.dismiss();
-    setSelectedTab(tab.id);
-    setPendingHighlight(null);
-    onTabSelect?.(tab.id);
+    selectPage(tab.id);
   };
 
   const handleSubResultPress = (tab: TabDef, sub: SubResult) => {
-    handleTabPress(tab);
-    setPendingHighlight({ tab: tab.id, label: sub.label });
+    if (!tab.implemented || unavailableTabs.has(tab.id)) return;
+    Keyboard.dismiss();
+    selectPage(tab.id, sub.label);
   };
 
   // On a wide window the section list and the open page sit side by side;
@@ -396,8 +410,8 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect }: Settin
 
     return (
       <SafeAreaView style={styles.container} edges={isSplit ? ['top', 'right'] : ['top', 'left', 'right']}>
-        <View style={[styles.header, (!isSplit || tabDef.parent) && styles.headerWithBack]}>
-          {(!isSplit || tabDef.parent) && (
+        <View style={[styles.header, (!isSplit || tabDef.parent || initialTab) && styles.headerWithBack]}>
+          {(!isSplit || tabDef.parent || initialTab) && (
             <Pressable
               onPress={closePane}
               accessibilityRole="button"
@@ -418,7 +432,7 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect }: Settin
               {scopeBanner}
               {selectedTab === 'filters' ? (
                 <FilterSettings
-                  onOpenVacation={hasVacation ? () => setSelectedTab('vacation') : undefined}
+                  onOpenVacation={hasVacation ? () => selectPage('vacation') : undefined}
                 />
               ) : selectedTab === 'about' ? (
                 <AboutSettings onOpen={openPage} />
@@ -590,7 +604,7 @@ function hostOf(url: string): string {
   }
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     splitRow: { flex: 1, flexDirection: 'row', backgroundColor: c.background },

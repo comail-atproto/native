@@ -4,7 +4,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Download, ShieldAlert, X } from './icons';
 import { useUpdatesStore } from '../stores/updates-store';
 import { useLocaleStore } from '../stores/locale-store';
-import { spacing, radius, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 
 /**
@@ -14,7 +15,8 @@ import { useColors } from '../theme/colors';
  */
 export function UpdateBanner(): React.ReactElement | null {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const insets = useSafeAreaInsets();
   const t = useLocaleStore((s) => s.t);
   const cachedLatest = useUpdatesStore((s) => s.cachedLatest);
@@ -87,7 +89,7 @@ export function UpdateBanner(): React.ReactElement | null {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   banner: {
     flexDirection: 'row',

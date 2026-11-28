@@ -45,6 +45,7 @@ function setErrorMessage(err: SetError | undefined, fallback: string): string {
  * than mail on some servers.
  */
 export function getContactsAccountId(): string {
+  if (jmapClient.comailAccount) return jmapClient.accountId;
   const id = jmapClient.currentSession?.primaryAccounts?.[CAPABILITIES.CONTACTS];
   return id || jmapClient.accountId;
 }

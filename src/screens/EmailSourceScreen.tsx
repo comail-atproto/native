@@ -8,7 +8,8 @@ import * as Clipboard from 'expo-clipboard';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 import { fetchRawEmail, shareEmailEml } from '../lib/email-export';
-import { spacing, typography, componentSizes, radius, type ThemePalette } from '../theme/tokens';
+import { spacing, type Typography, componentSizes, radius, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 import { useLocaleStore } from '../stores/locale-store';
 
@@ -20,7 +21,8 @@ const MAX_DISPLAY_BYTES = 1024 * 1024;
 
 export default function EmailSourceScreen({ route, navigation }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   // Blobs are account-scoped, so a message from a shared/group mailbox has
   // to be fetched against its owning account.
@@ -127,7 +129,7 @@ export default function EmailSourceScreen({ route, navigation }: Props) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
   header: {

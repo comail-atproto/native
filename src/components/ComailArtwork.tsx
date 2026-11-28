@@ -10,9 +10,9 @@ const ARTWORK = {
   mail1: { still: require('../../assets/comail/wiggle/mail1.png'), animated: require('../../assets/comail/wiggle/mail1.webp') },
   mail2: { still: require('../../assets/comail/wiggle/mail2.png'), animated: require('../../assets/comail/wiggle/mail2.webp') },
   mail3: { still: require('../../assets/comail/wiggle/mail3.png'), animated: require('../../assets/comail/wiggle/mail3.webp') },
-  'wordmark-light': { still: require('../../assets/comail/wiggle/wordmark-light.png'), animated: require('../../assets/comail/wiggle/wordmark-light.webp') },
-  'wordmark-dark': { still: require('../../assets/comail/wiggle/wordmark-dark.png'), animated: require('../../assets/comail/wiggle/wordmark-dark.webp') },
-  'wordmark-spooky': { still: require('../../assets/comail/wiggle/wordmark-spooky.png'), animated: require('../../assets/comail/wiggle/wordmark-spooky.webp') },
+  'wordmark-light': { still: require('../../assets/comail/wordmark-light.png'), animated: require('../../assets/comail/wiggle/wordmark-light.webp') },
+  'wordmark-dark': { still: require('../../assets/comail/wordmark-dark.png'), animated: require('../../assets/comail/wiggle/wordmark-dark.webp') },
+  'wordmark-spooky': { still: require('../../assets/comail/wordmark-spooky.png'), animated: require('../../assets/comail/wiggle/wordmark-spooky.webp') },
 } as const;
 
 export type ComailArtworkKind = keyof typeof ARTWORK;

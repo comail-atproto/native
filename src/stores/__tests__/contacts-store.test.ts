@@ -43,6 +43,7 @@ vi.mock('../../api/jmap-client', () => ({
   },
 }));
 
+import { jmapClient } from '../../api/jmap-client';
 import * as contactsApi from '../../api/contacts';
 import * as recentApi from '../../api/recent-recipients';
 import {
@@ -80,6 +81,38 @@ beforeEach(() => {
 });
 
 describe('contacts-store', () => {
+  it('ignores address books that finish after an account reset', async () => {
+    let finish!: (books: AddressBook[]) => void;
+    mockGetAllAddressBooks.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = useContactsStore.getState().fetchAddressBooks();
+    useContactsStore.getState().reset();
+    finish([{ id: 'old-book', name: 'Old account' } as AddressBook]);
+    await pending;
+    expect(useContactsStore.getState().addressBooks).toEqual([]);
+  });
+
+  it('starts a fresh contacts load after reset and ignores the previous response', async () => {
+    let finish!: (cards: ContactCard[]) => void;
+    mockGetAllContacts.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce([card('new')]);
+    const pending = useContactsStore.getState().fetchContacts();
+    useContactsStore.getState().reset();
+    const fresh = useContactsStore.getState().fetchContacts();
+    finish([card('old')]);
+    await Promise.all([pending, fresh]);
+    expect(useContactsStore.getState().contacts.map(c => c.id)).toEqual(['new']);
+  });
+
+  it('ignores a load error from an account that was reset', async () => {
+    let fail!: (error: Error) => void;
+    mockGetAllContacts.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const pending = useContactsStore.getState().fetchContacts();
+    useContactsStore.getState().reset();
+    fail(new Error('Old account access expired'));
+    await pending;
+    expect(useContactsStore.getState().error).toBeNull();
+  });
+
   describe('fetchAddressBooks', () => {
     it('should load address books from every contacts-capable account', async () => {
       const books = [{ id: 'ab-1', name: 'Personal' }, { id: 'acc-team:ab', name: 'Team', isShared: true }];
@@ -602,4 +635,18 @@ describe('selectCreateTargetBookId', () => {
     expect(selectCreateTargetBookId({ type: 'addressBook', addressBookId: 'acc-team:shared' }, books)).toBeUndefined();
     expect(selectCreateTargetBookId({ type: 'addressBook', addressBookId: 'gone' }, books)).toBeUndefined();
   });
+});
+
+it('lets Comail books and cards join the same request without waiting for books', async () => {
+  Object.assign(jmapClient, { comailAccount: { did: 'did:plc:owner' } });
+  let release!: (books: AddressBook[]) => void;
+  mockGetAllAddressBooks.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  mockGetAllContacts.mockResolvedValueOnce([]);
+  const books = useContactsStore.getState().fetchAddressBooks();
+  const contacts = useContactsStore.getState().fetchContacts();
+  const started = mockGetAllContacts.mock.calls.length;
+  release([]);
+  await Promise.all([books, contacts]);
+  Object.assign(jmapClient, { comailAccount: null });
+  expect(started).toBe(1);
 });

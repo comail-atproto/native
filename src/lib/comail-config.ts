@@ -7,4 +7,5 @@ export interface ComailAccount {
   groupwareEnabled: boolean;
   sessionToken: string;
   credentialId?: string;
+  mailMode?: 'pds';
 }

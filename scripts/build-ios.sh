@@ -15,5 +15,4 @@ xcodebuild build \
   -workspace "$workspace" -scheme "$scheme" \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath ios/build/native \
-  IPHONEOS_DEPLOYMENT_TARGET=15.1 \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=''

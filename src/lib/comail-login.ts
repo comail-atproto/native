@@ -1,4 +1,5 @@
 import { abortAfter } from './abort-timeout';
+import { COMAIL_CLIENT_VERSION, COMAIL_UPDATE_REQUIRED_MESSAGE } from './comail-client-version';
 import * as WebBrowser from 'expo-web-browser';
 import { secureFetch } from './client-cert';
 import { randomHex } from './random';
@@ -10,6 +11,30 @@ import {
   COMAIL_REDIRECT_URI,
   type ComailAccount,
 } from './comail-config';
+
+let preflight: Promise<void> | undefined;
+let preflightAt = 0;
+let mailProtocolAvailable = false;
+
+/** Public protocol discovery can run while the sign-in page is on screen. */
+export function prepareComailLogin(): Promise<void> {
+  if (preflight && Date.now() - preflightAt < 5 * 60_000) return preflight;
+  preflightAt = Date.now();
+  mailProtocolAvailable = false;
+  preflight = (async () => {
+    const metadata = await secureFetch(`${COMAIL_INBOX_URL}/webmail/native/auth/metadata`, {
+      redirect: 'error',
+      headers: { Accept: 'application/json' },
+      signal: abortAfter(10_000),
+      timeoutMs: 10_000,
+    });
+    const value = await metadata.json().catch(() => null);
+    if (!metadata.ok || value?.protocol !== 'comail-native-v1')
+      throw new Error('Comail native sign-in is not available on the server yet.');
+    mailProtocolAvailable = value.mailProtocol === '1';
+  })().catch(error => { preflight = undefined; throw error; });
+  return preflight;
+}
 
 export async function loginToComail(
   handle = '',
@@ -23,31 +48,20 @@ export async function loginToComail(
   const identity = handle.trim().replace(/^@/, '');
   if (identity.length > 253 || /[\s\x00-\x1f]/.test(identity))
     throw new Error('Enter your atproto handle.');
-  const metadata = await secureFetch(
-    `${COMAIL_INBOX_URL}/webmail/native/auth/metadata`,
-    {
-      redirect: 'error',
-      headers: { Accept: 'application/json' },
-      signal: abortAfter(10_000),
-      timeoutMs: 10_000,
-    },
-  );
-  if (!metadata.ok || (await metadata.json()).protocol !== 'comail-native-v1')
-    throw new Error(
-      'Comail native sign-in is not available on the server yet.',
-    );
+  await prepareComailLogin();
   const state = randomHex(32);
   const verifier = generateCodeVerifier();
   const query = new URLSearchParams({
     state,
     code_challenge: generateCodeChallenge(verifier),
   });
+  if (mailProtocolAvailable) { query.set('mail_protocol', '1'); query.set('client_version', COMAIL_CLIENT_VERSION); }
   if (identity) query.set('handle', identity);
   if (addAccount) query.set('select_account', '1');
   const callback = await WebBrowser.openAuthSessionAsync(
     `${COMAIL_INBOX_URL}/webmail/native/auth/start?${query}`,
     COMAIL_REDIRECT_URI,
-    { preferEphemeralSession: false },
+    { preferEphemeralSession: true },
   );
   if (callback.type === 'cancel' || callback.type === 'dismiss')
     throw new HandoffCancelledError();
@@ -76,6 +90,8 @@ export async function loginToComail(
       redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
+        'X-Comail-Mail-Protocol': '1',
+        'X-Comail-Client-Version': COMAIL_CLIENT_VERSION,
         Accept: 'application/json',
       },
       body: JSON.stringify({ code, code_verifier: verifier }),
@@ -84,7 +100,9 @@ export async function loginToComail(
     },
   );
   if (!response.ok) {
-    if (response.status === 429 && (await response.json().catch(() => null))?.error === 'credential_capacity')
+    const problem = await response.json().catch(() => null);
+    if (response.status === 403 && problem?.error === 'client_update_required') throw new Error(COMAIL_UPDATE_REQUIRED_MESSAGE);
+    if (response.status === 429 && problem?.error === 'credential_capacity')
       throw new Error('Your account has reached its sign-in and mail-client limit. In an existing session, revoke an unused mail-client credential, then sign in again.');
     throw new Error(
       response.status === 404
@@ -109,6 +127,7 @@ export async function loginToComail(
     typeof value.comail.sessionToken !== 'string' ||
     !value.comail.sessionToken ||
     value.comail.sessionToken.length > 4096 ||
+    (value.comail.mailMode !== undefined && value.comail.mailMode !== 'pds') ||
     (value.comail.credentialId !== undefined &&
       (typeof value.comail.credentialId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value.comail.credentialId)))
   )

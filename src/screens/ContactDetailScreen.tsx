@@ -30,7 +30,8 @@ import SenderAvatar from '../components/SenderAvatar';
 import Dialog from '../components/Dialog';
 import { ContactActivity } from '../components/contacts/ContactActivity';
 import AddressBookPickerSheet from '../components/contacts/AddressBookPickerSheet';
-import { spacing, radius, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 import { useLocaleStore, type TranslateFn } from '../stores/locale-store';
 import { MODAL_ORIENTATIONS } from '../lib/modal-orientations';
@@ -129,7 +130,8 @@ function buildAddressLines(a: {
 
 export default function ContactDetailScreen() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const t = useLocaleStore((s) => s.t);
@@ -793,7 +795,8 @@ function MoreActionsSheet({
   onClose: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const slideY = React.useRef(new Animated.Value(Dimensions.get('window').height)).current;
   // Centred on a wide window, clear of side insets in landscape.
   const sheetInsets = useSheetInsets();
@@ -858,7 +861,8 @@ function Section({
   children: React.ReactNode;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
@@ -878,7 +882,8 @@ function DetailRow({
   children: React.ReactNode;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <View style={styles.detailRow}>
       <View style={styles.detailLabelRow}>
@@ -898,7 +903,8 @@ function QuickAction({
   onPress: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Pressable
       style={({ pressed }) => [styles.quickBtn, pressed && styles.quickBtnPressed]}
@@ -911,7 +917,7 @@ function QuickAction({
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     scrollContent: { paddingBottom: spacing.xxxl * 2 },
@@ -1056,7 +1062,7 @@ function makeStyles(c: ThemePalette) {
     missingText: { ...typography.body, color: c.textMuted },
 
     sheetOverlay: {
-      ...StyleSheet.absoluteFillObject,
+      ...StyleSheet.absoluteFill,
       backgroundColor: 'rgba(0,0,0,0.5)',
     },
     sheet: {

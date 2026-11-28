@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Clock, MapPin, Users } from '../icons';
 import { format } from 'date-fns';
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import {
   eventTimeRange,
@@ -13,7 +14,7 @@ import {
   type TimeFormat,
 } from '../../lib/calendar-utils';
 import { useCalendarLocale } from '../../lib/calendar-locale';
-import { isInactiveEvent } from '../../lib/calendar-participants';
+import { getAtmoAttendanceLabel, isInactiveEvent } from '../../lib/calendar-participants';
 
 interface EventCardProps {
   event: CalendarEvent;
@@ -38,7 +39,8 @@ function participantCount(event: CalendarEvent): number {
  */
 export function EventCard({ event, calendars, timeFormat, currentUserEmails, onPress, onLongPress, day }: EventCardProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const { locale, t } = useCalendarLocale();
   const color = getEventColor(event, calendars);
   const range = eventTimeRange(event);
@@ -51,6 +53,7 @@ export function EventCard({ event, calendars, timeFormat, currentUserEmails, onP
   const count = participantCount(event);
   const location = event.locations ? Object.values(event.locations)[0]?.name : undefined;
   const inactive = isInactiveEvent(event, currentUserEmails);
+  const atmoAttendance = getAtmoAttendanceLabel(event, t);
 
   return (
     <Pressable
@@ -89,6 +92,12 @@ export function EventCard({ event, calendars, timeFormat, currentUserEmails, onP
             </Text>
           </View>
         ) : null}
+        {atmoAttendance ? (
+          <View style={styles.detailRow}>
+            <Users size={12} color={c.textMuted} />
+            <Text style={styles.detailText}>{atmoAttendance}</Text>
+          </View>
+        ) : null}
         {count > 0 && (
           <View style={styles.detailRow}>
             <Users size={12} color={c.textMuted} />
@@ -104,7 +113,7 @@ export function EventCard({ event, calendars, timeFormat, currentUserEmails, onP
 
 const EVENT_DOT = 9;
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   // Bleeds into the list's side padding so the dot lines up with the day
   // headers while the pressed highlight keeps some room around the text.

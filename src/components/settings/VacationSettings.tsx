@@ -7,7 +7,8 @@ import {
 import { SettingsSection, SettingItem, ToggleSwitch } from './settings-section';
 import Button from '../Button';
 import RichTextEditor, { type RichTextEditorHandle } from '../RichTextEditor';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useVacationStore } from '../../stores/vacation-store';
 import { useManagedAccountStore } from '../../stores/managed-account-store';
@@ -29,7 +30,8 @@ import {
 
 export function VacationSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const store = useVacationStore();
   // Scoped to a shared/group account when Settings is managing one.
@@ -395,7 +397,7 @@ function buildPreviewHtml(inner: string, c: ThemePalette): string {
   ].join('');
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { gap: spacing.xl },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },

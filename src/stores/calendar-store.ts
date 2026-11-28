@@ -14,6 +14,7 @@ import {
   getCalendars as fetchCalendars,
   queryEvents,
   getEvents as fetchEvents,
+  getComailEventsInRange,
   scanCalendarObjects,
   isCalendarAccessDenied,
   noteCalendarAccessError,
@@ -31,6 +32,7 @@ import {
   resetSyntheticIdSupport,
 } from '../api/calendar';
 import { jmapClient } from '../api/jmap-client';
+import { getAtmoEvents } from '../api/comail-atmo-calendar';
 import { expandRecurringEvents } from '../lib/recurrence-expansion';
 import { isRecurringSeriesMember } from '../lib/recurrence-overrides';
 import {
@@ -47,6 +49,7 @@ import {
 } from '../lib/recurrence-instances';
 import { findTasksOnlyCalendarIds, isTaskLikeObject } from '../lib/calendar-component-detection';
 import { mergeRangeEvents, mergedSpanLimit, planRangeLoad, sameRange } from '../lib/calendar-range-cache';
+import { useSettingsStore } from './settings-store';
 import { requestDeviceSync } from '../device-sync/app/request';
 import { sortCalendars, sortOrderUpdates } from '../lib/calendar-sort';
 import { CALENDAR_AUTHORITY } from '../device-sync/types';
@@ -214,12 +217,16 @@ export interface CalendarState {
   taskOnlyCalendarIds: string[];
   hiddenCalendarIds: string[];
   loadedRange: LoadedRange | null;
+  // At least one source is ready; this does not mark the full read complete.
+  partialLoadedRange: LoadedRange | null;
   loading: boolean;
+  sourceLoading: boolean;
   error: string | null;
+  sourceError: string | null;
   hydrated: boolean;
 
   hydrate: () => Promise<void>;
-  fetchCalendars: () => Promise<void>;
+  fetchCalendars: () => Promise<boolean>;
   fetchEvents: (calendarIds: string[], after: string, before: string) => Promise<void>;
   // Scan every calendar object (all accounts) to list tasks and find the
   // tasks-only calendars; independent of the visible date range.
@@ -283,9 +290,12 @@ export interface CalendarState {
   reset: () => void;
 }
 
-// In-flight dedupe for the two whole-account loads (see fetchCalendars).
-let calendarsInFlight: Promise<void> | null = null;
+// Share overlapping account and event-window loads during startup and refresh.
+let loadGeneration = 0;
+let eventsLoadSequence = 0;
+let calendarsInFlight: Promise<boolean> | null = null;
 let tasksInFlight: Promise<void> | null = null;
+const eventsInFlight = new Map<string, { sequence: number; request: Promise<void> }>();
 
 function persistHidden(ids: string[]): void {
   void AsyncStorage.setItem(HIDDEN_CALENDARS_STORAGE_KEY, JSON.stringify(ids)).catch(
@@ -319,7 +329,18 @@ export async function loadEventsInRange(
   calendarIds: string[],
   after: string,
   before: string,
+  sourceStatus: { warning?: string; hidden?: string[]; includePublic?: boolean; onPrivateEvents?: (events: CalendarEvent[]) => void; onPublicEvents?: (events: CalendarEvent[], warning?: string) => void } = {},
 ): Promise<CalendarEvent[]> {
+  const atmo = calendars.find(calendar => calendar.source === 'atproto-public' && calendarIds.includes(calendar.id));
+  const publicEvents = atmo && sourceStatus.includePublic && !sourceStatus.hidden?.includes(atmo.id)
+    ? getAtmoEvents(after, before)
+      .catch(() => ({ events: [], warning: 'Atmosphere events could not be loaded. Pull to refresh.' }))
+      .then(result => {
+        sourceStatus.warning = result.warning ?? sourceStatus.warning;
+        sourceStatus.onPublicEvents?.(result.events, sourceStatus.warning);
+        return result;
+      })
+    : Promise.resolve({ events: [] as CalendarEvent[], warning: undefined });
   // Group the requested calendars by owning account: the primary account
   // (calendars without an accountId tag) plus one group per shared
   // account, since CalendarEvent/query is scoped to a single account. The
@@ -330,20 +351,27 @@ export async function loadEventsInRange(
   const groups = new Map<string | undefined, string[]>();
   for (const id of calendarIds) {
     const cal = byId.get(id);
+    if (cal?.source === 'atproto-public') continue;
     const accountId = cal?.accountId;
     const serverId = cal?.originalId || id;
     const group = groups.get(accountId);
     if (group) group.push(serverId);
     else groups.set(accountId, [serverId]);
   }
-  if (groups.size === 0) groups.set(undefined, []);
+  if (groups.size === 0 && calendarIds.length === 0) groups.set(undefined, []);
 
-  const expand = !!after && !!before
+  const expand = groups.size > 0 && !!after && !!before
+    && !jmapClient.comailAccount
     && await supportsSyntheticCalendarIds().catch(() => false);
   const raw: CalendarEvent[] = [];
   for (const [accountId, ids] of groups) {
     if (accountId && isCalendarAccessDenied(accountId)) continue;
     try {
+      if (jmapClient.comailAccount && !accountId) {
+        const events = await getComailEventsInRange(ids, after, before);
+        raw.push(...events.map(event => mapServerEventToStoreEvent(event, calendars, accountId)));
+        continue;
+      }
       let fetched: CalendarEvent[] | null = null;
       if (expand) {
         // null: the server won't expand a range this long; the series are
@@ -380,8 +408,12 @@ export async function loadEventsInRange(
   // Stalwart returns both Events and Tasks from CalendarEvent/query. Tasks
   // (also CalDAV ones without an `@type`) are surfaced by fetchTasks so
   // they don't pollute the grid.
-  const onlyEvents = raw.filter((e) => !isTaskLikeObject(e) && !!e.start);
-  return expandRecurringEvents(onlyEvents, after, before);
+  const privateEvents = expandRecurringEvents(raw.filter((e) => !isTaskLikeObject(e) && !!e.start), after, before);
+  if (atmo && sourceStatus.includePublic && !sourceStatus.hidden?.includes(atmo.id))
+    sourceStatus.onPrivateEvents?.(privateEvents);
+  const publicResult = await publicEvents;
+  sourceStatus.warning = publicResult.warning ?? sourceStatus.warning;
+  return [...privateEvents, ...publicResult.events];
 }
 
 // Masters fetched by getMasterEvent: an expanded series has no master in
@@ -542,8 +574,11 @@ export const useCalendarStore = create<CalendarState>()(
   taskOnlyCalendarIds: [],
   hiddenCalendarIds: [],
   loadedRange: null,
+  partialLoadedRange: null,
   loading: false,
+  sourceLoading: false,
   error: null,
+  sourceError: null,
   hydrated: false,
 
   hydrate: async () => {
@@ -567,20 +602,26 @@ export const useCalendarStore = create<CalendarState>()(
     // restoreSession has connected jmapClient. Bail rather than surfacing
     // a "Not authenticated" error - the refetch driven by the auth-store
     // will run this again once the session is live.
-    if (!jmapClient.isConnected) return;
+    if (!jmapClient.isConnected) return false;
     // First-touch gate (#907): the screen mount, ensureRange and the
     // auth-store all kick this off at once, and on a clustered Stalwart
     // concurrent first Calendar/* requests can each lazily create a default
     // calendar. Share one in-flight request instead.
     if (calendarsInFlight) return calendarsInFlight;
+    const generation = loadGeneration;
     calendarsInFlight = (async () => {
       try {
         const calendars = sortCalendars((await fetchCalendars()) ?? []);
-        set({ calendars });
+        if (generation !== loadGeneration) return false;
+        const previousSource = get().calendars.find(calendar => calendar.source === 'atproto-public')?.id;
+        const nextSource = calendars.find(calendar => calendar.source === 'atproto-public')?.id;
+        set({ calendars, error: null, ...(previousSource !== nextSource ? { loadedRange: null, sourceError: null } : {}) });
+        return true;
       } catch (err) {
-        set({ error: err instanceof Error ? err.message : 'Failed to load calendars' });
+        if (generation === loadGeneration) set({ error: err instanceof Error ? err.message : 'Failed to load calendars' });
+        return false;
       } finally {
-        calendarsInFlight = null;
+        if (generation === loadGeneration) calendarsInFlight = null;
       }
     })();
     return calendarsInFlight;
@@ -588,18 +629,45 @@ export const useCalendarStore = create<CalendarState>()(
 
   fetchEvents: async (calendarIds, after, before) => {
     if (!jmapClient.isConnected) return;
-    set({ loading: true, error: null });
-    try {
-      const events = await loadEventsInRange(get().calendars, calendarIds, after, before);
-      set({ events, loadedRange: { after, before }, loading: false });
-    } catch (err) {
-      set({ loading: false, error: err instanceof Error ? err.message : 'Failed to load events' });
-    }
+    const generation = loadGeneration;
+    const key = JSON.stringify([generation, calendarIds, after, before]);
+    const pending = eventsInFlight.get(key);
+    if (pending?.sequence === eventsLoadSequence) return pending.request;
+    const sequence = ++eventsLoadSequence;
+    set({ loading: true, sourceLoading: false, partialLoadedRange: null, error: null });
+    let publicReady = false;
+    const request = (async () => {
+      try {
+        const sourceStatus = {
+          includePublic: true, hidden: get().hiddenCalendarIds, warning: undefined as string | undefined,
+          onPublicEvents: (events: CalendarEvent[], warning?: string) => {
+            if (generation !== loadGeneration || sequence !== eventsLoadSequence) return;
+            publicReady = true;
+            const cached = get().events.filter(event => event.source !== 'atproto-public');
+            set({ events: [...cached, ...events], partialLoadedRange: { after, before }, sourceLoading: false, sourceError: warning ?? null });
+          },
+          onPrivateEvents: (events: CalendarEvent[]) => {
+            if (generation !== loadGeneration || sequence !== eventsLoadSequence) return;
+            const cached = get().events.filter(event => event.source === 'atproto-public');
+            set({ events: [...events, ...cached], partialLoadedRange: { after, before }, loading: false, sourceLoading: !publicReady });
+          },
+        };
+        const events = await loadEventsInRange(get().calendars, calendarIds, after, before, sourceStatus);
+        if (generation === loadGeneration && sequence === eventsLoadSequence) set({ events, loadedRange: { after, before }, partialLoadedRange: null, loading: false, sourceLoading: false, sourceError: sourceStatus.warning ?? null });
+      } catch (err) {
+        if (generation === loadGeneration && sequence === eventsLoadSequence) set({ loading: false, sourceLoading: false, error: err instanceof Error ? err.message : 'Failed to load events' });
+      } finally {
+        if (eventsInFlight.get(key)?.sequence === sequence) eventsInFlight.delete(key);
+      }
+    })();
+    eventsInFlight.set(key, { sequence, request });
+    return request;
   },
 
   fetchTasks: async () => {
     if (!jmapClient.isConnected) return;
     if (tasksInFlight) return tasksInFlight;
+    const generation = loadGeneration;
     tasksInFlight = (async () => {
       try {
         const calendars = get().calendars;
@@ -611,6 +679,7 @@ export const useCalendarStore = create<CalendarState>()(
           if (accountId && isCalendarAccessDenied(accountId)) continue;
           try {
             const scanned = await scanCalendarObjects(accountId);
+            if (generation !== loadGeneration) return;
             // Classify VTODO-only task lists from the full (undated) object
             // set: a calendar counts as a task list when every object in it
             // is a task. Empty calendars stay ordinary event calendars. (#28)
@@ -635,17 +704,18 @@ export const useCalendarStore = create<CalendarState>()(
             noteCalendarAccessError(accountId, err);
           }
         }
-        set({ tasks, taskOnlyCalendarIds: taskOnly });
+        if (generation === loadGeneration) set({ tasks, taskOnlyCalendarIds: taskOnly });
       } catch (err) {
-        set({ error: err instanceof Error ? err.message : 'Failed to load tasks' });
+        if (generation === loadGeneration) set({ error: err instanceof Error ? err.message : 'Failed to load tasks' });
       } finally {
-        tasksInFlight = null;
+        if (generation === loadGeneration) tasksInFlight = null;
       }
     })();
     return tasksInFlight;
   },
 
   ensureRange: async (after, before) => {
+    const generation = loadGeneration;
     const { loadedRange } = get();
     if (loadedRange && rangeCovers(loadedRange, after, before)) return;
 
@@ -653,8 +723,9 @@ export const useCalendarStore = create<CalendarState>()(
     // of an ever-growing union (which re-downloaded everything each time).
     if (get().calendars.length === 0) {
       // Calendars haven't loaded yet - fetch them (deduped), then events.
-      await get().fetchCalendars();
+      if (!await get().fetchCalendars()) return;
     }
+    if (generation !== loadGeneration) return;
     const calendarIds = get().calendars.map((c) => c.id);
     if (calendarIds.length === 0) {
       set({ loadedRange: { after, before } });
@@ -662,16 +733,17 @@ export const useCalendarStore = create<CalendarState>()(
     }
     const needTasks = get().tasks.length === 0 && get().taskOnlyCalendarIds.length === 0;
     await get().fetchEvents(calendarIds, after, before);
-    if (needTasks) void get().fetchTasks();
+    if (needTasks && useSettingsStore.getState().enableCalendarTasks && generation === loadGeneration) void get().fetchTasks();
   },
 
   extendRange: async (after, before) => {
+    const generation = loadGeneration;
     const loaded = get().loadedRange;
     const requested = { after, before };
     const plan = planRangeLoad(
       loaded,
       requested,
-      mergedSpanLimit(requested, MIN_MERGED_RANGE_MS, MAX_MERGED_RANGE_MS),
+      mergedSpanLimit(requested, MIN_MERGED_RANGE_MS, get().calendars.some(calendar => calendar.source === 'atproto-public') ? 366 * DAY_MS : MAX_MERGED_RANGE_MS),
     );
     if (plan.kind === 'covered') return;
     if (plan.kind === 'replace' || !loaded) {
@@ -681,32 +753,68 @@ export const useCalendarStore = create<CalendarState>()(
     if (!jmapClient.isConnected) return;
     // Calendars haven't loaded yet (cold start with a cached window): fetch
     // them (deduped) first, like ensureRange.
-    if (get().calendars.length === 0) await get().fetchCalendars();
+    if (get().calendars.length === 0 && !await get().fetchCalendars()) return;
+    if (generation !== loadGeneration) return;
     const calendars = get().calendars;
     const calendarIds = calendars.map((c) => c.id);
     if (calendarIds.length === 0) {
       set({ loadedRange: plan.union });
       return;
     }
-    set({ loading: true, error: null });
+    // Finish refreshing the cached range before an extension can supersede it.
+    const refresh = eventsInFlight.get(JSON.stringify([generation, calendarIds, loaded.after, loaded.before]));
+    if (refresh?.sequence === eventsLoadSequence) {
+      await refresh.request;
+      if (generation !== loadGeneration || refresh.sequence !== eventsLoadSequence || get().error) return;
+      return get().extendRange(after, before);
+    }
+    const sequence = ++eventsLoadSequence;
+    set({ loading: true, sourceLoading: false, partialLoadedRange: null, error: null });
     try {
       const incoming: CalendarEvent[] = [];
+      const privateIncoming: CalendarEvent[] = [];
+      let partialRange = loaded;
+      const sourceStatus = { includePublic: true, hidden: get().hiddenCalendarIds, warning: get().sourceError ?? undefined };
       for (const piece of plan.pieces) {
-        incoming.push(...(await loadEventsInRange(calendars, calendarIds, piece.after, piece.before)));
+        let publicReady = false;
+        set({ loading: true, sourceLoading: false });
+        partialRange = {
+          after: Date.parse(piece.after) < Date.parse(partialRange.after) ? piece.after : partialRange.after,
+          before: Date.parse(piece.before) > Date.parse(partialRange.before) ? piece.before : partialRange.before,
+        };
+        const status = {
+          ...sourceStatus,
+          onPublicEvents: (events: CalendarEvent[], warning?: string) => {
+            if (generation !== loadGeneration || sequence !== eventsLoadSequence || !sameRange(get().loadedRange, loaded)) return;
+            publicReady = true;
+            set({ events: mergeRangeEvents(get().events, events), partialLoadedRange: partialRange, sourceLoading: false, sourceError: warning ?? null });
+          },
+          onPrivateEvents: (events: CalendarEvent[]) => {
+            if (generation !== loadGeneration || sequence !== eventsLoadSequence || !sameRange(get().loadedRange, loaded)) return;
+            privateIncoming.push(...events);
+            set({ events: mergeRangeEvents(get().events, privateIncoming), partialLoadedRange: partialRange, loading: false, sourceLoading: !publicReady });
+          },
+        };
+        incoming.push(...(await loadEventsInRange(calendars, calendarIds, piece.after, piece.before, status)));
+        sourceStatus.warning = status.warning;
+        if (generation !== loadGeneration || sequence !== eventsLoadSequence) return;
       }
       // A jump elsewhere replaced the window meanwhile: these pieces no
       // longer border it. (A refresh of the same window is fine.)
       if (!sameRange(get().loadedRange, loaded)) {
-        set({ loading: false });
+        set({ loading: false, sourceLoading: false, partialLoadedRange: null });
         return;
       }
       set({
         events: mergeRangeEvents(get().events, incoming),
+        sourceError: sourceStatus.warning ?? null,
         loadedRange: plan.union,
+        partialLoadedRange: null,
         loading: false,
+        sourceLoading: false,
       });
     } catch (err) {
-      set({ loading: false, error: err instanceof Error ? err.message : 'Failed to load events' });
+      if (generation === loadGeneration && sequence === eventsLoadSequence) set({ loading: false, sourceLoading: false, error: err instanceof Error ? err.message : 'Failed to load events' });
     }
   },
 
@@ -717,7 +825,7 @@ export const useCalendarStore = create<CalendarState>()(
     if (ids.length === 0) return;
     await Promise.all([
       get().fetchEvents(ids, loadedRange.after, loadedRange.before),
-      get().fetchTasks(),
+      ...(useSettingsStore.getState().enableCalendarTasks ? [get().fetchTasks()] : []),
     ]);
   },
 
@@ -1162,7 +1270,7 @@ export const useCalendarStore = create<CalendarState>()(
     const next = hiddenCalendarIds.includes(id)
       ? hiddenCalendarIds.filter((x) => x !== id)
       : [...hiddenCalendarIds, id];
-    set({ hiddenCalendarIds: next });
+    set({ hiddenCalendarIds: next, ...(get().calendars.some(cal => cal.id === id && cal.source === 'atproto-public') ? { loadedRange: null } : {}) });
     persistHidden(next);
   },
 
@@ -1173,11 +1281,15 @@ export const useCalendarStore = create<CalendarState>()(
     const next = hidden
       ? [...hiddenCalendarIds, id]
       : hiddenCalendarIds.filter((x) => x !== id);
-    set({ hiddenCalendarIds: next });
+    set({ hiddenCalendarIds: next, ...(get().calendars.some(cal => cal.id === id && cal.source === 'atproto-public') ? { loadedRange: null } : {}) });
     persistHidden(next);
   },
 
   reset: () => {
+    loadGeneration += 1;
+    calendarsInFlight = null;
+    tasksInFlight = null;
+    eventsInFlight.clear();
     // A new session may grant access the old one lacked, or reach an
     // upgraded server.
     resetCalendarAccessDenied();
@@ -1190,8 +1302,11 @@ export const useCalendarStore = create<CalendarState>()(
       tasks: [],
       taskOnlyCalendarIds: [],
       loadedRange: null,
+      partialLoadedRange: null,
       loading: false,
+      sourceLoading: false,
       error: null,
+      sourceError: null,
     });
   },
     }),
@@ -1206,7 +1321,7 @@ export const useCalendarStore = create<CalendarState>()(
         events: state.events,
         tasks: state.tasks,
         taskOnlyCalendarIds: state.taskOnlyCalendarIds,
-        loadedRange: state.loadedRange,
+        loadedRange: state.loading || state.sourceLoading || state.error || state.sourceError ? null : state.loadedRange,
       }),
     },
   ),

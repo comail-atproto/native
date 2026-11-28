@@ -2,7 +2,8 @@ import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Check } from '../icons';
 import { SettingsSection, SettingItem, RadioGroup } from './settings-section';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useLocaleStore } from '../../stores/locale-store';
 import { useSettingsStore, type DateFormat, type TimeFormat } from '../../stores/settings-store';
@@ -11,7 +12,8 @@ import { SUPPORTED_LOCALES, detectDeviceLocale, type LocaleCode } from '../../i1
 
 export function LanguageSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const override = useLocaleStore((s) => s.override);
   const setOverride = useLocaleStore((s) => s.setOverride);
   const locale = useLocaleStore((s) => s.locale);
@@ -129,7 +131,7 @@ export function LanguageSettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   list: { borderRadius: radius.md, overflow: 'hidden', backgroundColor: c.background },
   row: {

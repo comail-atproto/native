@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, Pressable, ActivityIndicator, Alert } from 'rea
 import { Paperclip, Download, Eye, ExternalLink, Save, Share2, FolderArchive } from '../icons';
 import type { File } from 'expo-file-system';
 import type { Attachment, Email } from '../../api/types';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useSettingsStore } from '../../stores/settings-store';
 import { useLocaleStore } from '../../stores/locale-store';
@@ -17,7 +18,10 @@ import {
 import { emailExportFilename } from '../../lib/download-filename';
 import { ActionSheet, type ActionSheetItem } from './ActionSheet';
 import { AttachmentPreviewModal, type PreviewItem } from './AttachmentPreviewModal';
-import { emlPreviewFromBytes, type ExtractedAttachment } from './use-body-override';
+import { embeddedMessageFromView, embeddedMessageFromBlob, emlPreviewFromBytes, type ExtractedAttachment } from './use-body-override';
+
+import { jmapClient } from '../../api/jmap-client';
+import { rememberEmbeddedSlice } from '../../lib/email-detail-cache';
 
 interface Props {
   email: Email;
@@ -42,7 +46,8 @@ const MAX_BUNDLE_BYTES = 100 * 1024 * 1024;
  */
 export function AttachmentChips({ email, jmapAccountId, calendarBannerShown, tnefUnpacked, extracted }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const hideInlineImageAttachments = useSettingsStore((s) => s.hideInlineImageAttachments);
   const mailAttachmentAction = useSettingsStore((s) => s.mailAttachmentAction);
@@ -145,14 +150,30 @@ export function AttachmentChips({ email, jmapAccountId, calendarBannerShown, tne
     setPreview(null);
     void (async () => {
       try {
-        if (kind === 'text' || kind === 'eml') {
+        if (kind === 'eml') {
+          const owner = jmapClient.snapshot();
+          const part = item.kind === 'blob' ? item.att : item.part;
+          if (part.embeddedError) throw new Error('This message cannot be displayed. Its original source is still available.');
+          let eml;
+          if (part.embedded) eml = embeddedMessageFromView(part.embedded);
+          else if (item.kind === 'blob') eml = await embeddedMessageFromBlob(item.att.blobId, jmapAccountId);
+          else if (item.part.source) {
+            const { blobId, offset, length } = item.part.source;
+            const cached = email.attachments?.find(att => att.blobId === blobId)?.embeddedSlices?.[`${offset}:${length}`];
+            const view = cached ?? await jmapClient.parsePrivateAttachment(blobId, offset, length);
+            const current = jmapClient.snapshot();
+            if (current.credentials !== owner.credentials || current.accountId !== owner.accountId) throw new Error('The active account changed');
+            if (!cached) rememberEmbeddedSlice(email, jmapAccountId, blobId, offset, length, view);
+            eml = embeddedMessageFromView(view);
+          } else eml = await emlPreviewFromBytes(item.part.bytes);
+          if (stillOpen()) setPreview({ kind, name: item.name, mimeType: item.type, eml });
+          return;
+        }
+        if (kind === 'text') {
           const bytes = item.kind === 'blob'
             ? await fetchBlobBytes(item.att.blobId, item.att.name, item.att.type, jmapAccountId)
             : item.part.bytes;
-          const next: PreviewItem = kind === 'eml'
-            ? { kind, name: item.name, mimeType: item.type, eml: await emlPreviewFromBytes(bytes) }
-            : { kind, name: item.name, mimeType: item.type, text: new TextDecoder('utf-8').decode(bytes) };
-          if (stillOpen()) setPreview(next);
+          if (stillOpen()) setPreview({ kind, name: item.name, mimeType: item.type, text: new TextDecoder('utf-8').decode(bytes) });
           return;
         }
         const file = item.kind === 'blob'
@@ -312,7 +333,7 @@ export function AttachmentChips({ email, jmapAccountId, calendarBannerShown, tne
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     block: {
       backgroundColor: c.background,

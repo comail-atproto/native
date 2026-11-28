@@ -12,6 +12,7 @@
 // fetching the same body twice.
 
 import { AppState } from 'react-native';
+import type { ParsedMail } from './space-mail/wire';
 import type { Email } from '../api/types';
 import { jmapClient } from '../api/jmap-client';
 import { getEmailFlags, getFullEmailsWithState, getThreadsHeaders } from '../api/email';
@@ -79,6 +80,10 @@ function keyOf(id: string, accountId: string | undefined): string {
 function bodyChars(email: Email): number {
   let n = 2_000;
   for (const v of Object.values(email.bodyValues ?? {})) n += v?.value?.length ?? 0;
+  for (const attachment of email.attachments ?? []) {
+    if (attachment.embedded) n += JSON.stringify(attachment.embedded).length;
+    if (attachment.embeddedSlices) n += JSON.stringify(attachment.embeddedSlices).length;
+  }
   return n;
 }
 
@@ -201,6 +206,19 @@ export function patchDetail(id: string, accountId: string | undefined, patch: Fl
     changed = true;
   }
   if (changed) emit();
+}
+
+/** Keep a verified TNEF preview with the existing account-scoped device copy. */
+export function rememberEmbeddedSlice(email: Email, accountId: string | undefined, blobId: string, offset: number, length: number, view: ParsedMail): void {
+  const current = peekDetail(email.id, accountId) ?? email;
+  if (current.blobId !== email.blobId || !current.attachments?.some(part => part.blobId === blobId)) return;
+  const updated = { ...current, attachments: current.attachments.map(part => part.blobId === blobId
+    ? { ...part, embeddedSlices: { ...part.embeddedSlices, [`${offset}:${length}`]: view } } : part) };
+  const key = keyOf(email.id, accountId);
+  const entry = details.get(key);
+  if (entry) putDetail(key, { ...entry, email: updated, chars: bodyChars(updated) });
+  refreshOfflineCopy(updated, accountId);
+  emit();
 }
 
 /**

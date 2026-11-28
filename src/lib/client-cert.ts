@@ -87,7 +87,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return globalThis.btoa ? globalThis.btoa(bin) : btoa(bin);
 }
 
-function base64ToBytes(b64: string): Uint8Array {
+function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   const bin = globalThis.atob ? globalThis.atob(b64) : atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -134,8 +134,7 @@ function buildResponse(raw: {
   bodyBase64: string;
 }): Response {
   const bytes = raw.bodyBase64 ? base64ToBytes(raw.bodyBase64) : new Uint8Array(0);
-  const blob = new Blob([bytes as unknown as BlobPart]);
-  return new Response(blob, {
+  return new Response(bytes.buffer, {
     status: raw.status,
     statusText: raw.statusText,
     headers: raw.headers,

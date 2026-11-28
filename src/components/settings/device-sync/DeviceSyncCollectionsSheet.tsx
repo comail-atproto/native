@@ -10,7 +10,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertTriangle, Check, X } from '../../icons';
 import Button from '../../Button';
-import { spacing, radius, typography, type ThemePalette } from '../../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../../theme/tokens';
+import { useTypography } from '../../../theme/dynamic';
 import { useColors } from '../../../theme/colors';
 import { useSheetDrag } from '../../../lib/use-sheet-drag';
 import { useLocaleStore } from '../../../stores/locale-store';
@@ -39,7 +40,8 @@ interface Props {
 
 export function DeviceSyncCollectionsSheet({ visible, onClose, registryId, authority, accountLabel }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const insets = useSafeAreaInsets();
   const { state, reload } = useSyncCollections(registryId, authority, visible);
@@ -242,9 +244,9 @@ export function DeviceSyncCollectionsSheet({ visible, onClose, registryId, autho
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
-    overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)' },
+    overlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.5)' },
     sheet: {
       position: 'absolute',
       left: 0,

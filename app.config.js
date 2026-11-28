@@ -49,17 +49,6 @@ module.exports = {
       },
       supportsTablet: true,
       bundleIdentifier: 'at.comail.app',
-      infoPlist: {
-        UIApplicationSceneManifest: {
-          UIApplicationSupportsMultipleScenes: false,
-          UISceneConfigurations: {
-            UIWindowSceneSessionRoleApplication: [{
-              UISceneConfigurationName: 'Comail',
-              UISceneDelegateClassName: 'ComailSceneDelegate',
-            }],
-          },
-        },
-      },
       buildNumber: IOS_BUILD_NUMBER,
       config: {
         // The app only speaks HTTPS/TLS and uses platform crypto, which is
@@ -88,7 +77,7 @@ module.exports = {
       favicon: './assets/comail/icon-light.png',
     },
     plugins: [
-      './plugins/with-ios-scenes',
+      ['expo-build-properties', { ios: { enableSceneSupport: true } }],
       './plugins/with-ios-local-notifications',
       'expo-secure-store',
       '@react-native-community/datetimepicker',

@@ -126,6 +126,32 @@ afterEach(() => {
 });
 
 describe('calendar reminders (B17)', () => {
+  it('does not reread private reminders for public-only updates, but still follows private edits and deletions', async () => {
+    h.calendar.events = [upcoming];
+    mod.startCalendarNotificationSync();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.loadEventsInRange).toHaveBeenCalledTimes(1);
+
+    const publicEvent = { id: 'atmo:event', source: 'atproto-public', title: 'Community meetup' };
+    let previous = { ...h.calendar };
+    h.calendar.events = [upcoming, publicEvent];
+    h.calendarListener!(h.calendar, previous);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.loadEventsInRange).toHaveBeenCalledTimes(1);
+
+    previous = { ...h.calendar };
+    h.calendar.events = [{ ...upcoming, title: 'Updated appointment' }, publicEvent];
+    h.calendarListener!(h.calendar, previous);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.loadEventsInRange).toHaveBeenCalledTimes(2);
+
+    previous = { ...h.calendar };
+    h.calendar.events = [publicEvent];
+    h.calendarListener!(h.calendar, previous);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.loadEventsInRange).toHaveBeenCalledTimes(3);
+  });
+
   it('schedules from an upcoming window of its own, whatever month the calendar shows', async () => {
     // The calendar shows another month: nothing upcoming is in the store.
     h.calendar.events = [{ id: 'old', start: '2026-03-02T09:00:00' }];

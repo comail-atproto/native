@@ -12,7 +12,8 @@ import { listPaneWidth, useLayout } from '../lib/use-layout';
 import { PaneScreen, type PaneTarget } from '../navigation/pane';
 import { useLocaleStore } from '../stores/locale-store';
 import { useColors } from '../theme/colors';
-import { spacing, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, type Typography, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 
 type Open =
   | { name: 'ContactDetail'; params: { contactId: string } }
@@ -30,7 +31,8 @@ function openFor(contact: ContactCard): Open {
  */
 export default function ContactsTab() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const navigation = useNavigation<NavigationProp<ParamListBase>>();
   const { isSplit } = useLayout();
@@ -86,7 +88,7 @@ export default function ContactsTab() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     row: { flex: 1, flexDirection: 'row', backgroundColor: c.background },
     listPane: { borderRightWidth: 1, borderRightColor: c.border },

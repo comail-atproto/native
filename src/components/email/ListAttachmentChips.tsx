@@ -3,7 +3,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { File as FileIcon, FileArchive, FileImage, FileSpreadsheet, FileText } from '../icons';
 import type { Attachment, Email, Mailbox } from '../../api/types';
 import { getEmailAttachments } from '../../api/email';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
 import { useColors } from '../../theme/colors';
 import { useTypography } from '../../theme/dynamic';
 import { useLocaleStore } from '../../stores/locale-store';
@@ -81,8 +81,8 @@ export const ListAttachmentChips = React.memo(function ListAttachmentChips({
   email, load, onOpen, disabled,
 }: ChipsProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
-  const dyn = useTypography();
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const attachments = useListAttachments(email, load);
   const real = React.useMemo(() => realAttachments(attachments), [attachments]);
   if (real.length === 0) return null;
@@ -106,13 +106,13 @@ export const ListAttachmentChips = React.memo(function ListAttachmentChips({
             accessibilityLabel={a.name}
           >
             <Icon size={12} color={iconColor(kind, c)} />
-            <Text style={[styles.name, dyn.caption]} numberOfLines={1}>{shortAttachmentName(a.name ?? '')}</Text>
+            <Text style={[styles.name, typography.caption]} numberOfLines={1}>{shortAttachmentName(a.name ?? '')}</Text>
           </Pressable>
         );
       })}
       {overflow > 0 && (
         <View style={styles.more}>
-          <Text style={[styles.moreText, dyn.caption]}>+{overflow}</Text>
+          <Text style={[styles.moreText, typography.caption]}>+{overflow}</Text>
         </View>
       )}
     </View>
@@ -253,7 +253,7 @@ export function useListRowAttachments(mailboxes: readonly Mailbox[], currentMail
   return { loadAttachments, openAttachment, openerRef };
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     row: {
       flexDirection: 'row',

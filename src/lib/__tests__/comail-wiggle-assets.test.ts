@@ -28,3 +28,8 @@ it.each(names)('ships a transparent three-frame Wigglify loop and matching still
   expect(transparent).toBeGreaterThan(0);
   expect([still.width, still.height]).toEqual([canvas.readUIntLE(4, 3) + 1, canvas.readUIntLE(7, 3) + 1]);
 });
+
+it.each(['mail1', 'mail2', 'mail3'])('keeps mail artwork sharp on retina displays: %s', async name => {
+  const still = await getPngInfo(`assets/comail/wiggle/${name}.png`);
+  expect(still.width).toBeGreaterThanOrEqual(320);
+});

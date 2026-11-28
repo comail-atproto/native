@@ -5,7 +5,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { X, Plus, Trash2 } from '../icons';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { Select, ToggleSwitch } from '../settings/settings-section';
 import Input from '../Input';
@@ -77,7 +78,8 @@ interface FilterRuleModalProps {
 
 export function FilterRuleModal({ visible, rule, mailboxes, onSave, onClose }: FilterRuleModalProps) {
   const c = useColors();
-  const styles = useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const keywords = useKeywordsStore((s) => s.keywords);
   const isEdit = !!rule;
@@ -494,7 +496,7 @@ export function FilterRuleModal({ visible, rule, mailboxes, onSave, onClose }: F
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     header: {

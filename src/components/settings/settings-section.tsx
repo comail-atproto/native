@@ -10,7 +10,8 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { FlaskConical, Lock, ChevronDown, ChevronRight, Check, ExternalLink, type AppIcon } from '../icons';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import ToggleSwitchComponent from '../ToggleSwitch';
 import { useLocaleStore } from '../../stores/locale-store';
@@ -44,7 +45,8 @@ export function SettingsSection({
   experimentalDescription,
 }: SettingsSectionProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const highlight = useSearchHighlight(title);
   return (
@@ -97,7 +99,8 @@ export function SettingItem({
   link = 'page',
 }: SettingItemProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const highlight = useSearchHighlight(label);
   // The control sits on the right. When that leaves the label column narrower
   // than STACK_BELOW (a long translation, two buttons), the control moves
@@ -172,7 +175,8 @@ interface SettingsRowProps {
 /** A row of the Settings list: muted icon, 15px title, 13px current value. */
 export function SettingsRow({ icon: Icon, title, value, onPress, disabled, selected, badge }: SettingsRowProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Pressable
       onPress={onPress}
@@ -202,7 +206,8 @@ export function SettingsRow({ icon: Icon, title, value, onPress, disabled, selec
 /** A group label in the Settings list: title case, 13px medium, muted. */
 export function SettingsGroupLabel({ children }: { children: string }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return <Text style={styles.groupLabel} accessibilityRole="header">{children}</Text>;
 }
 
@@ -235,7 +240,8 @@ interface RadioGroupProps {
 
 export function RadioGroup({ value, onChange, options, style }: RadioGroupProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <View style={[styles.radioGroup, style]} accessibilityRole="radiogroup">
       {options.map((opt) => {
@@ -275,7 +281,8 @@ interface SelectProps {
 
 export function Select({ value, onChange, options, style }: SelectProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const [open, setOpen] = useState(false);
   const current = options.find((o) => o.value === value);
 
@@ -330,7 +337,7 @@ export function Select({ value, onChange, options, style }: SelectProps) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   section: {
     gap: spacing.xs,

@@ -18,6 +18,7 @@ import * as Sharing from 'expo-sharing';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useBackWhileFocused } from '../lib/use-back-while-focused';
+import { useServiceRefresh } from '../lib/use-service-refresh';
 import { listBackStep } from '../lib/list-back';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -46,7 +47,8 @@ import ComailServiceAccess from '../components/ComailServiceAccess';
 import ContactsSidebarDrawer from '../components/contacts/ContactsSidebarDrawer';
 import { useSettingsStore } from '../stores/settings-store';
 import { useLocaleStore, type TranslateFn } from '../stores/locale-store';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -114,7 +116,8 @@ interface ContactsScreenProps {
 
 export default function ContactsScreen({ onOpenContact, activeContactId = null }: ContactsScreenProps = {}) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const navigation = useNavigation<Nav>();
   const t = useLocaleStore((s) => s.t);
   const contacts = useContactsStore((s) => s.contacts);
@@ -126,7 +129,6 @@ export default function ContactsScreen({ onOpenContact, activeContactId = null }
   const hydrated = useContactsStore((s) => s.hydrated);
   const fetchAddressBooks = useContactsStore((s) => s.fetchAddressBooks);
   const fetchContacts = useContactsStore((s) => s.fetchContacts);
-  const fetchContactsIfStale = useContactsStore((s) => s.fetchContactsIfStale);
   const hydrate = useContactsStore((s) => s.hydrate);
   const bulkDelete = useContactsStore((s) => s.bulkDelete);
   const moveContactsToAddressBook = useContactsStore((s) => s.moveContactsToAddressBook);
@@ -151,12 +153,10 @@ export default function ContactsScreen({ onOpenContact, activeContactId = null }
     void hydrate();
   }, [hydrate]);
 
-  // The cards loaded at startup and follow live changes; only download them
-  // again when that copy is stale. Pull to refresh still forces a reload.
-  React.useEffect(() => {
-    void fetchAddressBooks();
-    void fetchContactsIfStale();
-  }, [fetchAddressBooks, fetchContactsIfStale]);
+  useServiceRefresh(React.useCallback(async () => {
+    await Promise.all([fetchAddressBooks(), fetchContacts()]);
+    return useContactsStore.getState().error === null;
+  }, [fetchAddressBooks, fetchContacts]));
 
   const groups = React.useMemo(() => contacts.filter(isGroup), [contacts]);
   const individuals = React.useMemo(() => contacts.filter((c) => !isGroup(c)), [contacts]);
@@ -600,6 +600,9 @@ export default function ContactsScreen({ onOpenContact, activeContactId = null }
           loading ? (
             <View style={styles.emptyState}>
               <ActivityIndicator color={c.primary} />
+              <Text accessibilityLiveRegion="polite" style={styles.emptySubtitle}>
+                {t('contacts.loading', 'Loading contacts…')}
+              </Text>
             </View>
           ) : (
             <View style={styles.emptyState}>
@@ -665,7 +668,7 @@ export default function ContactsScreen({ onOpenContact, activeContactId = null }
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
   listContent: { paddingBottom: 80 },

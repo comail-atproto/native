@@ -1,3 +1,4 @@
+import SenderAvatar from '../SenderAvatar';
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -5,7 +6,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { ArrowDown, ArrowUp, Check, ChevronRight, Plus, Star, Trash2, Users } from '../icons';
 import { SettingsSection, SettingItem } from './settings-section';
 import Button from '../Button';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useAuthStore } from '../../stores/auth-store';
 import { useAccountStore } from '../../stores/account-store';
@@ -32,7 +34,8 @@ function formatFileSize(bytes: number): string {
 
 export function AccountSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const authUsername = useAuthStore((s) => s.username);
@@ -168,7 +171,7 @@ export function AccountSettings() {
             return (
               <View key={a.id} style={[styles.row, index > 0 && styles.rowBorder]}>
                 <View style={[styles.avatar, { backgroundColor: a.avatarColor }]}>
-                  <Text style={styles.avatarText}>{(a.displayName || a.username).slice(0, 1).toUpperCase()}</Text>
+                  {a.profile?.avatar ? <SenderAvatar name={a.profile.displayName || a.profile.handle} photoUri={a.profile.avatar} size={32} /> : <Text style={styles.avatarText}>{(a.displayName || a.username).slice(0, 1).toUpperCase()}</Text>}
                 </View>
                 <Pressable
                   style={{ flex: 1, minWidth: 0 }}
@@ -290,7 +293,7 @@ export function AccountSettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   value: {
     ...typography.body,

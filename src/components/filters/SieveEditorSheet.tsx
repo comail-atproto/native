@@ -5,7 +5,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { X, AlertTriangle, CheckCircle } from '../icons';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import Button from '../Button';
 import { useLocaleStore } from '../../stores/locale-store';
@@ -21,7 +22,8 @@ interface SieveEditorSheetProps {
 
 export function SieveEditorSheet({ visible, content, onSave, onClose, onValidate }: SieveEditorSheetProps) {
   const c = useColors();
-  const styles = useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
 
   const [script, setScript] = useState(content);
@@ -178,7 +180,7 @@ export function SieveEditorSheet({ visible, content, onSave, onClose, onValidate
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     header: {

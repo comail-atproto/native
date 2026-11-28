@@ -23,6 +23,7 @@ export interface ComailUpload {
   parents: string[];
 }
 export const MAX_COMAIL_FILE_BYTES = 35 * 1024 * 1024;
+export const COMAIL_DIRECTORY_MIME_TYPE = 'inode/directory';
 
 function validFile(value: unknown): value is ComailFile {
   if (!value || typeof value !== 'object') return false;
@@ -38,7 +39,7 @@ function validFile(value: unknown): value is ComailFile {
     !!file.mimeType &&
     file.mimeType.length <= 255 &&
     Number.isSafeInteger(file.size) &&
-    file.size > 0 &&
+    file.size >= 0 &&
     file.size <= MAX_COMAIL_FILE_BYTES &&
     /^[a-f0-9]{64}$/.test(file.sha256) &&
     Array.isArray(file.parents) &&
@@ -46,22 +47,38 @@ function validFile(value: unknown): value is ComailFile {
   );
 }
 
-export async function listComailFiles(): Promise<ComailFile[]> {
+const inventories = new WeakMap<object, { accountId: string; authHeader: string; loadedAt: number; files?: ComailFile[]; pending?: Promise<ComailFile[]> }>();
+
+export async function listComailFiles({ force = false }: { force?: boolean } = {}): Promise<ComailFile[]> {
   const identity = jmapClient.comailAccount;
-  const response = await comailFetch(jmapClient, '/files/inventory');
-  const value = await response.json();
-  requireSameAccount(identity);
-  if (
-    !identity ||
-    value.actorDID !== identity.did ||
-    !Array.isArray(value.files) ||
-    value.files.length > 10_000 ||
-    !value.files.every(validFile) ||
-    new Set(value.files.map((file: ComailFile) => file.fileId)).size !==
-      value.files.length
-  )
-    throw new Error('Invalid Comail file inventory.');
-  return value.files;
+  const accountId = jmapClient.accountId;
+  const authHeader = jmapClient.authHeader;
+  if (!identity) throw new Error('Comail account required.');
+  let current = inventories.get(identity);
+  if (!current || current.accountId !== accountId || current.authHeader !== authHeader) {
+    current = { accountId, authHeader, loadedAt: 0 };
+    inventories.set(identity, current);
+  }
+  const snapshot = current;
+  if (current.pending) return current.pending;
+  if (!force && current.files && Date.now() - current.loadedAt < 30_000) return current.files;
+  const pending = (async () => {
+    const response = await comailFetch(jmapClient, '/files/inventory');
+    const value = await response.json();
+    requireSameAccount(identity);
+    if (jmapClient.accountId !== accountId || jmapClient.authHeader !== authHeader)
+      throw new Error('The active account changed. Reopen this screen.');
+    if (value.actorDID !== identity.did || !Array.isArray(value.files)
+      || value.files.length > 10_000 || !value.files.every(validFile)
+      || new Set(value.files.map((file: ComailFile) => file.fileId)).size !== value.files.length)
+      throw new Error('Invalid Comail file inventory.');
+    if (inventories.get(identity) === snapshot) { snapshot.files = value.files; snapshot.loadedAt = Date.now(); }
+    return value.files as ComailFile[];
+  })();
+  current.pending = pending;
+  try { return await pending; }
+  catch (error) { current.files = undefined; throw error; }
+  finally { if (current.pending === pending) current.pending = undefined; }
 }
 
 export function prepareComailUpload(
@@ -69,8 +86,8 @@ export function prepareComailUpload(
   mimeType: string,
   bytes: Uint8Array,
 ): ComailUpload {
-  if (bytes.length === 0 || bytes.length > MAX_COMAIL_FILE_BYTES)
-    throw new Error('Choose a file between 1 byte and 35 MB.');
+  if (bytes.length > MAX_COMAIL_FILE_BYTES)
+    throw new Error('Choose a file up to 35 MB.');
   return {
     fileId: `file-${randomHex(32)}`,
     operationId: `op-${randomHex(32)}`,
@@ -85,6 +102,7 @@ export async function uploadComailFile(
   input: ComailUpload,
 ): Promise<ComailFile> {
   const identity = jmapClient.comailAccount;
+  if (identity) inventories.delete(identity);
   const response = await comailFetch(jmapClient, '/files/put', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -103,6 +121,7 @@ export async function uploadComailFile(
     value.sha256 !== sha256Hex(bytes)
   )
     throw new Error('Comail upload verification failed. Retry this upload.');
+  if (identity) inventories.delete(identity);
   return value;
 }
 
@@ -129,6 +148,7 @@ export async function deleteComailFile(
 ): Promise<void> {
   if (!validFile(file)) throw new Error('Invalid Comail file.');
   const identity = jmapClient.comailAccount;
+  if (identity) inventories.delete(identity);
   const response = await comailFetch(jmapClient, '/files/tombstone', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -138,6 +158,7 @@ export async function deleteComailFile(
       expectedHeads: [file.revisionId],
     }),
   });
+  if (identity) inventories.delete(identity);
   const value = await response.json();
   requireSameAccount(identity);
   if (value.deleted !== true)

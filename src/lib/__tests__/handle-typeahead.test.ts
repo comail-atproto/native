@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { searchHandleSuggestions } from '../handle-typeahead';
+import { searchHandleSuggestions, getBlueskyProfile } from '../handle-typeahead';
 
 const actor = { did: 'did:plc:alice', handle: 'alice.example.test', displayName: 'Alice' };
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -61,4 +61,34 @@ describe('Comail handle suggestions', () => {
     expect(await pending).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+it('keeps Bluesky CDN profile photos and rejects unsafe avatar URLs', async () => {
+  const avatar = `https://cdn.bsky.app/img/avatar/plain/${actor.did}/bafkreiphoto@jpeg`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ actors: [
+    { ...actor, avatar },
+    { ...actor, did: 'did:plc:bob', handle: 'bob.example.test', avatar: 'https://cdn.bsky.app.evil.test/photo' },
+    { ...actor, did: 'did:plc:cat', handle: 'cat.example.test', avatar: 'https://user:password@cdn.bsky.app/photo' },
+    { ...actor, did: 'did:plc:dog', handle: 'dog.example.test', avatar: 'data:image/png;base64,abc' },
+  ] })));
+  const results = await searchHandleSuggestions('ali');
+  expect(results[0]).toMatchObject({ avatar });
+  expect(results.slice(1).every(result => !('avatar' in result))).toBe(true);
+});
+
+it('loads the authenticated DID’s public Bluesky profile without carrying account credentials', async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ ...actor, avatar: `https://cdn.bsky.app/img/avatar/plain/${actor.did}/photo@jpeg`, password: 'discarded' }));
+  vi.stubGlobal('fetch', fetcher);
+  const profile = await getBlueskyProfile(actor.did);
+  expect(profile).toMatchObject(actor);
+  expect(profile).not.toHaveProperty('password');
+  expect(fetcher.mock.calls[0][0]).toBe('https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=did%3Aplc%3Aalice');
+  expect(fetcher.mock.calls[0][1]).toMatchObject({ credentials: 'omit', redirect: 'error', headers: { Accept: 'application/json' } });
+});
+
+it('ignores a mismatched DID or an unavailable public profile', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ ...actor, did: 'did:plc:other' }))
+    .mockRejectedValueOnce(new Error('offline')));
+  expect(await getBlueskyProfile(actor.did)).toBeUndefined();
+  expect(await getBlueskyProfile(actor.did)).toBeUndefined();
 });

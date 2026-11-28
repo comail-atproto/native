@@ -12,7 +12,8 @@ import {
   type Locale,
 } from 'date-fns';
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { componentSizes, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { componentSizes, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import {
   buildEventDayIndex,
@@ -74,7 +75,8 @@ export type MonthStyles = ReturnType<typeof makeStyles>;
 
 export function useMonthStyles(): MonthStyles {
   const c = useColors();
-  return React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  return React.useMemo(() => makeStyles(c, typography), [c, typography]);
 }
 
 export function MonthWeekdayHeader({
@@ -473,7 +475,7 @@ function MonthViewInner({
 
 export const MonthView = React.memo(MonthViewInner);
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   grid: { paddingHorizontal: spacing.sm },
   weekdayRow: { flexDirection: 'row', paddingHorizontal: spacing.xs, marginBottom: 4 },

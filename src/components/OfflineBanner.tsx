@@ -4,7 +4,8 @@ import { CloudOff } from './icons';
 import { useNetworkStore } from '../stores/network-store';
 import { useOutboxStore } from '../stores/outbox-store';
 import { useLocaleStore } from '../stores/locale-store';
-import { spacing, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, type Typography, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 
 interface OfflineBannerProps {
@@ -14,7 +15,8 @@ interface OfflineBannerProps {
 
 export function OfflineBanner({ hint }: OfflineBannerProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const online = useNetworkStore((s) => s.online);
   const t = useLocaleStore((s) => s.t);
   // Pending offline mutations that will replay once we're back online.
@@ -39,7 +41,7 @@ export function OfflineBanner({ hint }: OfflineBannerProps) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     bar: {
       flexDirection: 'row',

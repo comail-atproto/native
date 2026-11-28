@@ -161,3 +161,6 @@ vi.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', regionCode: 'US', languageTag: 'en-US', textDirection: 'ltr' }],
   getCalendars: () => [{ timeZone: 'UTC', firstWeekday: 1 }],
 }));
+
+vi.mock('expo-font', () => ({ useFonts: () => [true, null] }));
+vi.mock('./theme/comail-fonts', () => ({ COMAIL_FONTS: {} }));

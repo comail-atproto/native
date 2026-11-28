@@ -11,7 +11,8 @@ import { AlertTriangle, RefreshCw, Settings as SettingsIcon, XCircle } from '../
 import { SettingItem, Select, RadioGroup, ToggleSwitch } from '../settings-section';
 import Button from '../../Button';
 import Dialog from '../../Dialog';
-import { spacing, typography, type ThemePalette } from '../../../theme/tokens';
+import { spacing, type Typography, type ThemePalette } from '../../../theme/tokens';
+import { useTypography } from '../../../theme/dynamic';
 import { useColors } from '../../../theme/colors';
 import { useLocaleStore, type TranslateFn } from '../../../stores/locale-store';
 import { useSettingsStore } from '../../../stores/settings-store';
@@ -83,7 +84,8 @@ const RELATIVE_TIME_REFRESH_MS = 30_000;
 
 export function DeviceSyncAccountRow({ account, authority }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const storedEntry = useDeviceSyncStore((s) => s.accounts[account.id]);
@@ -507,7 +509,7 @@ export function DeviceSyncAccountRow({ account, authority }: Props) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     block: {
       borderBottomWidth: 1,

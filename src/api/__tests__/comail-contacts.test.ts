@@ -8,6 +8,7 @@ vi.mock('../jmap-client', () => ({
       sessionToken: 'synthetic-native-session',
     },
     accountId: 'mail',
+    currentSession: { primaryAccounts: { 'urn:ietf:params:jmap:contacts': 'stalwart-contacts' } },
     authHeader: 'Basic synthetic',
     request: vi.fn(),
   },
@@ -15,7 +16,7 @@ vi.mock('../jmap-client', () => ({
 vi.mock('../comail', () => ({ comailFetch: vi.fn() }));
 import { jmapClient } from '../jmap-client';
 import { comailFetch } from '../comail';
-import { createAddressBook, getAddressBooks, getContacts, getAllContacts } from '../contacts';
+import { createAddressBook, getAddressBooks, getContacts, getAllContacts, getContactsAccountId } from '../contacts';
 const request = vi.mocked(comailFetch);
 const id = 'urn:uuid:11111111-1111-4111-8111-111111111111';
 beforeEach(() => {
@@ -74,6 +75,16 @@ it('keeps configured-provider errors and unsupported mutations out of Stalwart',
   request.mockRejectedValue(new Error('PDS unavailable'));
   await expect(getAddressBooks()).rejects.toThrow('PDS unavailable');
   await expect(createAddressBook('other')).rejects.toThrow();
+  expect(jmapClient.request).not.toHaveBeenCalled();
+});
+
+it('uses the Comail mailbox as the primary contacts account', () => {
+  expect(getContactsAccountId()).toBe('mail');
+});
+
+it('surfaces a PDS failure even when Stalwart advertises a different contacts account', async () => {
+  request.mockRejectedValue(new Error('Your Comail session expired. Sign in again.'));
+  await expect(getAllContacts()).rejects.toThrow('session expired');
   expect(jmapClient.request).not.toHaveBeenCalled();
 });
 

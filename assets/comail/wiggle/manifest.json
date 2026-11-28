@@ -29,18 +29,18 @@
       "frames": 3
     },
     "mail1": {
-      "width": 160,
-      "height": 160,
+      "width": 560,
+      "height": 336,
       "frames": 3
     },
     "mail2": {
-      "width": 160,
-      "height": 160,
+      "width": 528,
+      "height": 380,
       "frames": 3
     },
     "mail3": {
-      "width": 160,
-      "height": 160,
+      "width": 460,
+      "height": 272,
       "frames": 3
     },
     "wordmark-light": {
@@ -58,5 +58,6 @@
       "height": 300,
       "frames": 3
     }
-  }
+  },
+  "mailRevision": "7a6e95252d4721e6edfb82afdc6fc058daee9ab7"
 }

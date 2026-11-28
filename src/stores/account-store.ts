@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { createPersistStorage } from './persist-storage';
 import { AccountLimitError, generateAccountId, MAX_ACCOUNTS } from '../lib/account-utils';
+import { blueskyAvatar, type HandleSuggestion } from '../lib/handle-typeahead';
 import { generateAvatarColor } from '../lib/avatar-utils';
 
 export interface AccountEntry {
@@ -11,6 +12,7 @@ export interface AccountEntry {
   displayName: string;
   email: string;
   avatarColor: string;
+  profile?: HandleSuggestion;
   lastLoginAt: number;
   isConnected: boolean;
   hasError: boolean;
@@ -23,6 +25,9 @@ export interface AccountEntry {
 
 interface AccountState {
   accounts: AccountEntry[];
+  recentComailProfiles: HandleSuggestion[];
+  rememberComailProfile: (profile: unknown, accountId?: string) => void;
+  forgetComailProfile: (did: string) => void;
   activeAccountId: string | null;
   defaultAccountId: string | null;
 
@@ -44,6 +49,24 @@ export const useAccountStore = create<AccountState>()(
   persist(
     (set, get) => ({
       accounts: [],
+      recentComailProfiles: [],
+      rememberComailProfile: (value, accountId) => {
+        if (!value || typeof value !== 'object') return;
+        const input = value as Record<string, unknown>;
+        if (typeof input.did !== 'string' || input.did.length > 2048 || !/^did:(plc|web):[^\s]+$/.test(input.did)
+          || typeof input.handle !== 'string' || input.handle.length > 253 || (input.handle !== input.did && !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(input.handle))) return;
+        if (accountId && !get().getAccountById(accountId)) return;
+        // Whitelist public profile fields; sign-out still deletes all access.
+        const avatar = blueskyAvatar(input.avatar);
+        const profile: HandleSuggestion = { did: input.did, handle: input.handle,
+          ...(typeof input.displayName === 'string' && input.displayName.length <= 256 ? { displayName: input.displayName } : {}),
+          ...(avatar ? { avatar } : {}),
+        };
+        set(s => ({ recentComailProfiles: [profile, ...s.recentComailProfiles.filter(p => p.did !== profile.did)].slice(0, MAX_ACCOUNTS),
+          accounts: s.accounts.map(a => a.id === accountId ? { ...a, profile } : a),
+        }));
+      },
+      forgetComailProfile: did => set(s => ({ recentComailProfiles: s.recentComailProfiles.filter(p => p.did !== did) })),
       activeAccountId: null,
       defaultAccountId: null,
 
@@ -174,6 +197,7 @@ export const useAccountStore = create<AccountState>()(
       storage: createPersistStorage({ writeDelayMs: 0 }),
       partialize: (state) => ({
         accounts: state.accounts,
+        recentComailProfiles: state.recentComailProfiles,
         activeAccountId: state.activeAccountId,
         defaultAccountId: state.defaultAccountId,
       }),

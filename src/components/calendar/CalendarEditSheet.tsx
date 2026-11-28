@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import { Check } from '../icons';
 import type { Calendar } from '../../api/types';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useLocaleStore } from '../../stores/locale-store';
 import { CALENDAR_COLOR_PALETTE, calendarColorName, getCalendarColor } from '../../lib/calendar-utils';
@@ -40,7 +41,8 @@ export function CalendarEditSheet({ visible, calendar, onSave, onClose }: Calend
   // Centred on a wide window, clear of side insets in landscape.
   const sheetInsets = useSheetInsets();
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [name, setName] = React.useState('');
   const [color, setColor] = React.useState<string>(CALENDAR_COLOR_PALETTE[0]);
@@ -143,7 +145,7 @@ export function CalendarEditSheet({ visible, calendar, onSave, onClose }: Calend
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     backdrop: {
       flex: 1,

@@ -16,7 +16,8 @@ import { hasCalendarCapability } from '../../lib/capabilities';
 import { singleLine } from '../../lib/single-line';
 import { prefetchMessage } from '../../lib/email-detail-cache';
 import SenderAvatar from '../SenderAvatar';
-import { radius, spacing, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 
 const EMAIL_LIMIT = 5;
@@ -92,7 +93,8 @@ interface Props {
 
 export function ContactActivity({ contact }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const navigation = useNavigation<Nav>();
   const t = useLocaleStore((s) => s.t);
   const dateLocale = getDateFnsLocale(useLocaleStore((s) => s.locale));
@@ -274,7 +276,7 @@ export function ContactActivity({ contact }: Props) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   wrap: { gap: spacing.lg },
   section: { gap: spacing.sm },

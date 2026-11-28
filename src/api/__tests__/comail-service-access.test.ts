@@ -32,10 +32,35 @@ it('upgrades mail and calendar through Login with Atmosphere and rechecks servic
   expect(fetch.mock.calls[1][1]!.headers).toMatchObject({ Authorization: 'Basic refreshed' });
 });
 
-it('does not request another grant for an authorized calendar', async () => {
+it('reconnects the same mailbox through native login before checking its PDS grant', async () => {
+  const connection = client();
+  fetch.mockResolvedValueOnce(Response.json({ did: 'did:plc:owner', mailbox: 'owner@example.test', identities: ['owner@example.test'],
+    capabilities: { messageCreate: true, draftReplace: true, messageRead: true, inventory: true, submission: false } }));
+  const complete = vi.fn(async (value: Awaited<ReturnType<typeof loginToComail>>) => {
+    connection.comailAccount = value.comail;
+    connection.authHeader = 'Basic refreshed';
+  });
+  await authorizeComailService(connection, 'mail', complete);
+  expect(login).toHaveBeenCalledOnce();
+  expect(complete).toHaveBeenCalledOnce();
+  expect(fetch.mock.calls.map(call => call[0])).toEqual(['https://inbox.comail.at/webmail/native/mail/bootstrap']);
+  expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Basic refreshed', 'X-Comail-Native-Session': 'synthetic-session' } });
+});
+
+it('reports when renewed sign-in still lacks the PDS send grant', async () => {
+  const connection = client();
+  fetch.mockResolvedValueOnce(Response.json({ did: 'did:plc:owner', mailbox: 'owner@example.test', identities: ['owner@example.test'],
+    capabilities: { messageCreate: true, draftReplace: true, messageRead: true, inventory: true, submission: false,
+      submissionReauthorizationRequired: true } }));
+  await expect(authorizeComailService(connection, 'mail', async value => {
+    connection.comailAccount = value.comail;
+  })).rejects.toThrow('mailbox grant');
+});
+
+it.each(['calendar', 'contacts', 'files'] as const)('uses existing %s access without another sign-in', async service => {
   fetch.mockResolvedValueOnce(new Response('{}'));
   const complete = vi.fn();
-  await authorizeComailService(client(), 'calendar', complete);
+  await authorizeComailService(client(), service, complete);
   expect(login).not.toHaveBeenCalled();
   expect(complete).not.toHaveBeenCalled();
 });
@@ -120,4 +145,29 @@ it('lets an older account without a native session sign in again', async () => {
   await authorizeComailService(connection, 'contacts', complete);
   expect(login).toHaveBeenCalledOnce();
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+it.each(['calendar', 'contacts', 'files'] as const)('renews %s when the saved groupware flag predates account enablement', async service => {
+  const connection = client();
+  connection.comailAccount!.groupwareEnabled = false;
+  fetch.mockResolvedValueOnce(new Response('{}'));
+  const complete = vi.fn(async (value: Awaited<ReturnType<typeof loginToComail>>) => {
+    connection.comailAccount = value.comail;
+  });
+  await authorizeComailService(connection, service, complete);
+  expect(login).toHaveBeenCalledOnce();
+  expect(complete).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('keeps disabled groupware denied after a completed sign-in', async () => {
+  const connection = client();
+  connection.comailAccount!.groupwareEnabled = false;
+  const disabled = result();
+  disabled.comail.groupwareEnabled = false;
+  login.mockResolvedValueOnce(disabled);
+  await expect(authorizeComailService(connection, 'calendar', async value => {
+    connection.comailAccount = value.comail;
+  })).rejects.toThrow('not enabled');
+  expect(fetch).not.toHaveBeenCalled();
 });

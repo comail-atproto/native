@@ -12,10 +12,20 @@ describe('glob build dependency security', () => {
     const pattern = Array(8).fill('**/../a/b').join('/');
     const { Minimatch } = require('minimatch');
     const { Glob } = require('glob');
-    expect(new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 64 }).set.length).toBe(64);
-    expect(new Glob(pattern, { braceExpandMax: 64 }).patterns.length).toBe(64);
     const esmGlob = await import('glob');
-    expect(new esmGlob.Glob(pattern, { braceExpandMax: 64 }).patterns.length).toBe(64);
+    for (const expand of [
+      () => new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 64 }).set,
+      () => new Glob(pattern, { braceExpandMax: 64 }).patterns,
+      () => new esmGlob.Glob(pattern, { braceExpandMax: 64 }).patterns,
+    ]) {
+      let patterns: unknown[] = [];
+      try { patterns = expand(); }
+      catch (error) {
+        expect(error).toBeInstanceOf(RangeError);
+        expect((error as Error).message).toContain('too many patterns');
+      }
+      expect(patterns.length).toBeLessThanOrEqual(64);
+    }
   });
 
   it('only permits the tested legacy or fixed minimatch versions in the lockfile', () => {

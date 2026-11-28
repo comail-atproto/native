@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import type { Email, EmailAddress, Identity } from '../../api/types';
 import { spacing, radius, type ThemePalette } from '../../theme/tokens';
 import { useColors } from '../../theme/colors';
+import { useLocaleStore } from '../../stores/locale-store';
 import { useSettingsStore } from '../../stores/settings-store';
 import EmailBodyView from '../EmailBodyView';
 import { CalendarInvitationBanner } from './CalendarInvitationBanner';
@@ -56,11 +57,13 @@ export function MessageContent({
   onToggleStar, onAddressPress, onEmailPatched, compact, deferBody, onBodySettled, fill,
 }: MessageContentProps) {
   const c = useColors();
+  const t = useLocaleStore(s => s.t);
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const attachmentPosition = useSettingsStore((s) => s.attachmentPosition);
   const calendarParsing = useSettingsStore((s) => s.calendarInvitationParsingEnabled);
   const headerInfo = React.useMemo(() => deriveHeaderInfo(email), [email]);
   const unwrap = useBodyOverride(email, jmapAccountId);
+  React.useEffect(() => { if (email.displayError || unwrap.error) onBodySettled?.(); }, [email.displayError, unwrap.error, onBodySettled]);
   const calendarBannerShown = calendarBannerShownFor(email, calendarParsing);
   const from = email.from?.[0];
 
@@ -111,7 +114,9 @@ export function MessageContent({
       <CalendarInvitationBanner email={email} jmapAccountId={jmapAccountId} />
 
       <View style={[styles.body, fill && styles.fill]}>
-        {deferBody ? (
+        {email.displayError || unwrap.error ? (
+          <Text style={styles.displayError}>{email.displayError ? t('email_viewer.cannot_display_message', 'This message cannot be displayed. Its original source is still available.') : unwrap.error}</Text>
+        ) : deferBody ? (
           <BodyPlaceholder styles={styles} fill={fill} />
         ) : unwrap.loading ? (
           <View style={styles.loading}><ActivityIndicator color={c.primary} /></View>
@@ -159,6 +164,7 @@ function makeStyles(c: ThemePalette) {
     },
     body: { backgroundColor: c.background },
     fill: { flexGrow: 1 },
+    displayError: { padding: spacing.lg, color: c.error },
     loading: { padding: spacing.xl, alignItems: 'center' },
     placeholder: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, gap: spacing.sm },
     placeholderLine: { height: 12, borderRadius: radius.xs, backgroundColor: c.surfaceHover },

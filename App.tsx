@@ -1,7 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, AppState, Linking, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { useFonts } from 'expo-font';
 import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   DarkTheme, DefaultTheme, NavigationContainer, createNavigationContainerRef, useIsFocused,
@@ -51,7 +50,7 @@ import ContactsTab from './src/screens/ContactsTab';
 import ContactDetailScreen from './src/screens/ContactDetailScreen';
 import ContactFormScreen from './src/screens/ContactFormScreen';
 import GroupDetailScreen from './src/screens/GroupDetailScreen';
-import SettingsScreen from './src/screens/SettingsScreen';
+import SettingsNavigator from './src/navigation/SettingsNavigator';
 import ScheduledScreen from './src/screens/ScheduledScreen';
 import UnifiedInboxScreen from './src/screens/UnifiedInboxScreen';
 import { useAccountStore } from './src/stores/account-store';
@@ -90,7 +89,8 @@ import { OfflineCacheBanner } from './src/components/OfflineCacheBanner';
 import { useOfflineCacheStore } from './src/stores/offline-cache-store';
 import { useOutboxStore } from './src/stores/outbox-store';
 import { runOfflineSync } from './src/lib/offline-sync';
-import { spacing, typography, type ThemePalette } from './src/theme/tokens';
+import { spacing, type ThemePalette } from './src/theme/tokens';
+import { useTypography } from './src/theme/dynamic';
 import { useColors, useResolvedTheme } from './src/theme/colors';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -214,10 +214,11 @@ function withHosts({ route, children }: { route: { name: string }; children: Rea
 
 function LoadingScreen({ message }: { message: string }) {
   const c = useColors();
+  const typography = useTypography();
   return (
     <View style={[styles.loadingContainer, { backgroundColor: c.background }]}>
       <ActivityIndicator color={c.primary} />
-      <Text style={[styles.loadingText, { color: c.textSecondary }]}>{message}</Text>
+      <Text style={[typography.body, { color: c.textSecondary }]}>{message}</Text>
     </View>
   );
 }
@@ -364,7 +365,7 @@ function MainTabsNavigator({ navigation }: NativeStackScreenProps<RootStackParam
           tabBarIcon: ({ color, size }) => <Settings size={size} color={color} />,
         }}
       >
-        {() => <SettingsScreen onLogout={logout} />}
+        {() => <SettingsNavigator onLogout={logout} />}
       </Tab.Screen>
     </Tab.Navigator>
     </View>
@@ -372,15 +373,9 @@ function MainTabsNavigator({ navigation }: NativeStackScreenProps<RootStackParam
 }
 
 export default function App() {
-  const [loaded, error] = useFonts({
-    AtkinsonHyperlegible: require('./assets/comail/fonts/AtkinsonHyperlegible-Regular.ttf'),
-    'AtkinsonHyperlegible-Bold': require('./assets/comail/fonts/AtkinsonHyperlegible-Bold.ttf'),
-    YoungSerif: require('./assets/comail/fonts/YoungSerif-Regular.ttf'),
-  });
-  React.useEffect(() => { if (error) throw error; }, [error]);
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      {loaded ? <AppContent /> : null}
+      <AppContent />
     </SafeAreaProvider>
   );
 }
@@ -466,6 +461,7 @@ function AppContent() {
   const offlineCacheDays = useSettingsStore((s) => s.offlineCacheDays);
   const offlineCacheMaxMB = useSettingsStore((s) => s.offlineCacheMaxMB);
   const haveLiveSession = useAuthStore((s) => s.session != null);
+  const activeAccountId = useAuthStore((s) => s.activeAccountId);
   React.useEffect(() => {
     void useOfflineCacheStore.getState().hydrate();
     // Attachments shared out of the app linger in the cache dir; drop the
@@ -490,7 +486,7 @@ function AppContent() {
     return useNetworkStore.subscribe((state, prev) => {
       if (state.online && !prev.online) void useOutboxStore.getState().flush();
     });
-  }, [haveLiveSession]);
+  }, [haveLiveSession, activeAccountId]);
 
   // Foreground FCM messages: the Kotlin service skips the headless task while
   // the app is visible, so feed the relay's StateChange straight into the
@@ -645,7 +641,6 @@ function AppContent() {
   const emailNotificationsEnabled = useSettingsStore(
     (s) => s.emailNotificationsEnabled,
   );
-  const activeAccountId = useAuthStore((s) => s.activeAccountId);
   React.useEffect(() => {
     if (!isAuthenticated || !client) return;
 
@@ -881,9 +876,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.md,
-  },
-  loadingText: {
-    ...typography.body,
   },
 });
 

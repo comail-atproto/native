@@ -2,7 +2,8 @@ import React from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, Alert } from 'react-native';
 import { MailCheck } from '../icons';
 import type { Email } from '../../api/types';
-import { spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useLocaleStore } from '../../stores/locale-store';
 import { useSettingsStore } from '../../stores/settings-store';
@@ -39,7 +40,8 @@ const autoAttempted = new Set<string>();
  */
 export function ReadReceiptBanner({ email, requestedBy, jmapAccountId, currentMailboxRole, active, onHandled }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const identities = useSettingsStore((s) => s.identities);
   const ensureIdentities = useSettingsStore((s) => s.ensureIdentities);
@@ -156,7 +158,7 @@ export function ReadReceiptBanner({ email, requestedBy, jmapAccountId, currentMa
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     banner: {
       flexDirection: 'row',

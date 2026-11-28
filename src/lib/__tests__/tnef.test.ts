@@ -74,3 +74,31 @@ describe('isTnefAttachment', () => {
     expect(isTnefAttachment('x.bin', 'application/pdf')).toBe(false);
   });
 });
+
+it('retains the exact TNEF source range of attAttachData, relative to a subarray input', () => {
+  const render = attr(2, 0x00069002, [0]);
+  const title = attr(2, 0x00018010, [...bytes('nested.eml'), 0]);
+  const payload = [...bytes('Subject: Nested\r\n\r\n'), 0, 1, 127, 128, 255];
+  const encoded = [...u32(0x223e9f78), 0, 0, ...render, ...title, ...attr(2, 0x0006800f, payload)];
+  const backing = Uint8Array.from([99, 98, 97, ...encoded, 96]);
+  const original = backing.subarray(3, 3 + encoded.length);
+  const attachment = parseTnef(original).attachments[0];
+  expect(attachment.offset).toBe(6 + render.length + title.length + 9);
+  expect(attachment.length).toBe(payload.length);
+  expect(original.slice(attachment.offset, attachment.offset + attachment.length)).toEqual(attachment.data);
+  expect(attachment.data).toEqual(Uint8Array.from(payload));
+});
+
+it('retains PR_ATTACH_DATA_BIN source bytes after filename data and alignment padding', () => {
+  const render = attr(2, 0x00069002, [0]);
+  const name = [...bytes('nested.eml'), 0];
+  const nameProperty = [0x1e, 0, 0x07, 0x37, ...u32(1), ...u32(name.length), ...name, ...new Array((4 - name.length % 4) % 4).fill(0)];
+  const payload = [...bytes('Subject: MAPI\r\n\r\n'), 0, 1, 127, 128, 255];
+  const property = [0x02, 0x01, 0x01, 0x37, ...u32(1), ...u32(payload.length), ...payload, ...new Array((4 - payload.length % 4) % 4).fill(0)];
+  const original = Uint8Array.from([...u32(0x223e9f78), 0, 0, ...render, ...attr(2, 0x00069005, [...u32(2), ...nameProperty, ...property])]);
+  const attachment = parseTnef(original).attachments[0];
+  expect(attachment.offset).toBe(6 + render.length + 9 + 4 + nameProperty.length + 12);
+  expect(attachment.length).toBe(payload.length);
+  expect(original.slice(attachment.offset, attachment.offset + attachment.length)).toEqual(attachment.data);
+  expect(attachment.data).toEqual(Uint8Array.from(payload));
+});

@@ -1,4 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { CalendarEvent } from '../../api/types';
+
+const connection = vi.hoisted(() => ({ ready: true }));
+const publicEvents = vi.hoisted(() => vi.fn());
+vi.mock('../../api/comail-atmo-calendar', () => ({ getAtmoEvents: publicEvents }));
 
 vi.mock('../../api/calendar', () => ({
   getCalendars: vi.fn(),
@@ -31,13 +36,15 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 vi.mock('../../api/jmap-client', () => ({
   jmapClient: {
     accountId: 'acc-1',
-    isConnected: true,
+    get isConnected() { return connection.ready; },
   },
 }));
 
+import { useSettingsStore } from '../settings-store';
 import * as calendarApi from '../../api/calendar';
 import {
   useCalendarStore,
+  loadEventsInRange,
   selectVisibleCalendars,
   selectVisibleEvents,
   ImportRefusedError,
@@ -57,7 +64,9 @@ const mockQueryExpanded = calendarApi.queryExpandedEvents as ReturnType<typeof v
 const mockHydrate = calendarApi.hydrateExpandedOccurrences as ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  useCalendarStore.getState().reset();
   vi.clearAllMocks();
+  connection.ready = true;
   mockScan.mockResolvedValue([]);
   useCalendarStore.setState({
     calendars: [],
@@ -73,6 +82,28 @@ beforeEach(() => {
 });
 
 describe('calendar-store', () => {
+  it('loads the new account calendars without waiting for the old response', async () => {
+    let finish!: (calendars: unknown[]) => void;
+    mockGetCalendars.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce([{ id: 'new', name: 'New account' }]);
+    const pending = useCalendarStore.getState().fetchCalendars();
+    useCalendarStore.getState().reset();
+    const fresh = useCalendarStore.getState().fetchCalendars();
+    finish([{ id: 'old', name: 'Old account' }]);
+    await Promise.all([pending, fresh]);
+    expect(useCalendarStore.getState().calendars.map(c => c.id)).toEqual(['new']);
+  });
+
+  it('ignores calendar errors that arrive after an account reset', async () => {
+    let fail!: (error: Error) => void;
+    mockGetCalendars.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const pending = useCalendarStore.getState().fetchCalendars();
+    useCalendarStore.getState().reset();
+    fail(new Error('Old account access expired'));
+    await pending;
+    expect(useCalendarStore.getState().error).toBeNull();
+  });
+
   describe('fetchCalendars', () => {
     it('should load calendars', async () => {
       const calendars = [{ id: 'cal-1', name: 'Personal', color: '#3b82f6' }];
@@ -90,9 +121,114 @@ describe('calendar-store', () => {
 
       expect(useCalendarStore.getState().error).toBe('Timeout');
     });
+
+    it('clears the startup error when retrying an empty calendar account succeeds', async () => {
+      useCalendarStore.setState({ error: 'Calendar is starting' });
+      mockGetCalendars.mockResolvedValue([]);
+      await useCalendarStore.getState().fetchCalendars();
+      expect(useCalendarStore.getState().error).toBeNull();
+    });
   });
 
   describe('fetchEvents', () => {
+    it('keeps a failed cached-range refresh visible instead of extending stale coverage', async () => {
+      const november = { after: '2026-11-01T00:00:00Z', before: '2026-12-01T00:00:00Z' };
+      let failRefresh!: (error: Error) => void;
+      mockQueryEvents.mockReturnValueOnce(new Promise((_, reject) => { failRefresh = reject; }))
+        .mockResolvedValue([]);
+      useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }], loadedRange: november });
+
+      const refresh = useCalendarStore.getState().refresh();
+      const extension = useCalendarStore.getState().extendRange(november.after, '2027-01-01T00:00:00Z');
+      await vi.waitFor(() => expect(mockQueryEvents).toHaveBeenCalled());
+      failRefresh(new Error('Private calendar is unavailable'));
+      await Promise.all([refresh, extension]);
+
+      expect(useCalendarStore.getState().error).toBe('Private calendar is unavailable');
+      expect(useCalendarStore.getState().loadedRange).toEqual(november);
+      expect(mockQueryEvents).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps refreshed RSVPs when the displayed window grows during the refresh', async () => {
+      const calendar = { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' as const };
+      const november = { after: '2026-11-01T00:00:00Z', before: '2026-12-01T00:00:00Z' };
+      const cached = { id: 'atmo:november', uid: 'atmo:november', title: 'Cached RSVP', source: 'atproto-public' as const, start: '2026-11-12T18:00:00', calendarIds: { [calendar.id]: true } };
+      const december = { ...cached, id: 'atmo:december', uid: 'atmo:december', start: '2026-12-12T18:00:00' };
+      let finishRefresh!: (result: { events: typeof cached[] }) => void;
+      publicEvents.mockReturnValueOnce(new Promise(resolve => { finishRefresh = resolve; }))
+        .mockResolvedValueOnce({ events: [december] });
+      useCalendarStore.setState({ calendars: [calendar], events: [cached], loadedRange: november });
+
+      const refresh = useCalendarStore.getState().refresh();
+      const extension = useCalendarStore.getState().extendRange(november.after, '2027-01-01T00:00:00Z');
+      finishRefresh({ events: [{ ...cached, title: 'Updated RSVP' }] });
+      await Promise.all([refresh, extension]);
+
+      expect(useCalendarStore.getState().events.find(event => event.id === cached.id)?.title).toBe('Updated RSVP');
+      expect(useCalendarStore.getState().events.map(event => event.id)).toContain(december.id);
+      expect(useCalendarStore.getState().loadedRange).toEqual({ after: november.after, before: '2027-01-01T00:00:00Z' });
+      expect(useCalendarStore.getState().sourceError).toBeNull();
+    });
+
+    it('reloads Atmosphere events when returning to a superseded pending window', async () => {
+      const calendar = { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' as const };
+      const november = { after: '2026-11-01T00:00:00Z', before: '2026-12-01T00:00:00Z' };
+      const event = { id: 'atmo:event', uid: 'atmo:event', source: 'atproto-public' as const, start: '2026-11-12T18:00:00', calendarIds: { [calendar.id]: true } };
+      let finishOld!: (result: { events: typeof event[] }) => void;
+      let finishCurrent!: (result: { events: typeof event[] }) => void;
+      publicEvents.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve; }))
+        .mockResolvedValueOnce({ events: [] })
+        .mockReturnValueOnce(new Promise(resolve => { finishCurrent = resolve; }));
+      useCalendarStore.setState({ calendars: [calendar] });
+
+      const old = useCalendarStore.getState().fetchEvents([calendar.id], november.after, november.before);
+      await useCalendarStore.getState().fetchEvents([calendar.id], '2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z');
+      const current = useCalendarStore.getState().fetchEvents([calendar.id], november.after, november.before);
+      expect(publicEvents).toHaveBeenCalledTimes(3);
+
+      finishOld({ events: [] });
+      await old;
+      const shared = useCalendarStore.getState().fetchEvents([calendar.id], november.after, november.before);
+      expect(publicEvents).toHaveBeenCalledTimes(3);
+      finishCurrent({ events: [event] });
+      await Promise.all([current, shared]);
+
+      expect(useCalendarStore.getState().events).toEqual([event]);
+      expect(useCalendarStore.getState().loadedRange).toEqual(november);
+      expect(useCalendarStore.getState().sourceError).toBeNull();
+      expect(useCalendarStore.getState().error).toBeNull();
+    });
+
+    it('shares an overlapping refresh of the same event window, then allows a fresh refresh', async () => {
+      const range = { after: '2026-03-01', before: '2026-03-31' };
+      useCalendarStore.setState({ calendars: [{ id: 'cal-1' } as never], loadedRange: range });
+      let finish!: (ids: string[]) => void;
+      mockQueryEvents.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+      const first = useCalendarStore.getState().fetchEvents(['cal-1'], range.after, range.before);
+      const refresh = useCalendarStore.getState().refresh();
+      await vi.waitFor(() => expect(mockQueryEvents).toHaveBeenCalled());
+      finish([]);
+      await Promise.all([first, refresh]);
+      expect(mockQueryEvents).toHaveBeenCalledTimes(1);
+      mockQueryEvents.mockResolvedValue([]);
+      await useCalendarStore.getState().refresh();
+      expect(mockQueryEvents).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not share a pending event window with a restored account session', async () => {
+      let finish!: (ids: string[]) => void;
+      mockQueryEvents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+        .mockResolvedValueOnce([]);
+      const first = useCalendarStore.getState().fetchEvents(['cal-1'], '2026-03-01', '2026-03-31');
+      await vi.waitFor(() => expect(mockQueryEvents).toHaveBeenCalled());
+      useCalendarStore.getState().reset();
+      const fresh = useCalendarStore.getState().fetchEvents(['cal-1'], '2026-03-01', '2026-03-31');
+      await fresh;
+      finish([]);
+      await first;
+      expect(mockQueryEvents).toHaveBeenCalledTimes(2);
+    });
+
     it('should query, fetch, and store events with loaded range', async () => {
       mockQueryEvents.mockResolvedValue(['ev1']);
       const events = [{ id: 'ev1', title: 'Meeting', start: '2026-03-15T10:00:00' }];
@@ -266,6 +402,36 @@ describe('calendar-store', () => {
   });
 
   describe('ensureRange', () => {
+    it('leaves a cold-start window unloaded until the session is connected', async () => {
+      connection.ready = false;
+      await useCalendarStore.getState().ensureRange('2026-03-01', '2026-03-31');
+      expect(useCalendarStore.getState().loadedRange).toBeNull();
+      expect(mockGetCalendars).not.toHaveBeenCalled();
+      connection.ready = true;
+      mockGetCalendars.mockResolvedValue([{ id: 'cal-1' }]);
+      mockQueryEvents.mockResolvedValue([]);
+      await useCalendarStore.getState().ensureRange('2026-03-01', '2026-03-31');
+      expect(mockQueryEvents).toHaveBeenCalledOnce();
+    });
+
+    it('does not cache a failed first calendar load as an empty window', async () => {
+      mockGetCalendars.mockRejectedValueOnce(new Error('Calendar is starting'))
+        .mockResolvedValueOnce([{ id: 'cal-1' }]);
+      await useCalendarStore.getState().ensureRange('2026-03-01', '2026-03-31');
+      expect(useCalendarStore.getState().loadedRange).toBeNull();
+      expect(useCalendarStore.getState().error).toBe('Calendar is starting');
+      mockQueryEvents.mockResolvedValue([]);
+      await useCalendarStore.getState().ensureRange('2026-03-01', '2026-03-31');
+      expect(mockQueryEvents).toHaveBeenCalledOnce();
+      expect(useCalendarStore.getState().error).toBeNull();
+    });
+
+    it('marks a successfully loaded empty calendar account as covered', async () => {
+      mockGetCalendars.mockResolvedValue([]);
+      await useCalendarStore.getState().ensureRange('2026-03-01', '2026-03-31');
+      expect(useCalendarStore.getState().loadedRange).toEqual({ after: '2026-03-01', before: '2026-03-31' });
+    });
+
     it('should fetch when no range loaded', async () => {
       useCalendarStore.setState({
         calendars: [{ id: 'cal-1', name: 'Personal' } as any],
@@ -1138,4 +1304,240 @@ describe('calendar-store', () => {
       });
     });
   });
+});
+
+it('does not scan every calendar object for tasks when tasks are disabled', async () => {
+  useSettingsStore.setState({ enableCalendarTasks: false });
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' } as any] });
+  mockQueryEvents.mockResolvedValue([]);
+  await useCalendarStore.getState().ensureRange('2026-11-01', '2026-12-01');
+  await useCalendarStore.getState().refresh();
+  expect(mockScan).not.toHaveBeenCalled();
+});
+
+it('loads Atmosphere events beside private events without sending source IDs to JMAP', async () => {
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }] });
+  mockQueryEvents.mockResolvedValue(['private-one']);
+  mockGetEvents.mockResolvedValue([{ id: 'private-one', uid: 'private', start: '2026-10-12T12:00:00', calendarIds: { 'cal-1': true } }]);
+  publicEvents.mockResolvedValue({ events: [{ id: 'atmo:event', uid: 'public', start: '2026-10-12T13:00:00', calendarIds: { 'atmo:did:plc:alice': true }, source: 'atproto-public' }] });
+  await useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], '2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z');
+  expect(useCalendarStore.getState().events.map(event => event.id)).toEqual(['private-one', 'atmo:event']);
+  expect(mockQueryEvents.mock.calls[0][0]).toEqual(['cal-1']);
+});
+
+it('retries missing Atmosphere events after reopening an incomplete cached range', async () => {
+  const range = { after: '2026-10-01T00:00:00Z', before: '2026-11-01T00:00:00Z' };
+  useCalendarStore.setState({ calendars: [
+    { id: 'cal-1', name: 'Personal' },
+    { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' },
+  ] });
+  mockQueryEvents.mockResolvedValue([]);
+  publicEvents.mockResolvedValueOnce({ events: [], warning: 'Some Atmosphere events could not be loaded.' })
+    .mockResolvedValueOnce({ events: [{ id: 'atmo:event', source: 'atproto-public', start: '2026-10-12T13:00:00', calendarIds: { 'atmo:did:plc:alice': true } }] });
+
+  await useCalendarStore.getState().ensureRange(range.after, range.before);
+  const saved = useCalendarStore.persist.getOptions().partialize!(useCalendarStore.getState()) as Partial<ReturnType<typeof useCalendarStore.getState>>;
+  useCalendarStore.getState().reset();
+  useCalendarStore.setState(saved);
+  await useCalendarStore.getState().ensureRange(range.after, range.before);
+
+  expect(publicEvents).toHaveBeenCalledTimes(2);
+  expect(useCalendarStore.getState().events.map(event => event.id)).toContain('atmo:event');
+  expect(useCalendarStore.getState().sourceError).toBeNull();
+});
+
+it('keeps private events and settles the range when the public source fails', async () => {
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }] });
+  mockQueryEvents.mockResolvedValue(['private-one']);
+  mockGetEvents.mockResolvedValue([{ id: 'private-one', uid: 'private', start: '2026-10-12T12:00:00', calendarIds: { 'cal-1': true } }]);
+  publicEvents.mockRejectedValue(new Error('Unavailable'));
+  await useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], '2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z');
+  expect(useCalendarStore.getState().events.map(event => event.id)).toEqual(['private-one']);
+  expect(useCalendarStore.getState().sourceError).toContain('Atmosphere');
+  expect(useCalendarStore.getState().error).toBeNull();
+  expect(useCalendarStore.getState().loading).toBe(false);
+  expect(useCalendarStore.getState().loadedRange).not.toBeNull();
+});
+
+it('shows private events while Atmosphere is still loading and keeps cached public events visible', async () => {
+  const range = { after: '2026-10-01T00:00:00Z', before: '2026-11-01T00:00:00Z' };
+  const cached = { id: 'atmo:cached', uid: 'cached', title: 'Community meetup', start: '2026-10-12T13:00:00', calendarIds: { 'atmo:did:plc:alice': true }, source: 'atproto-public' as const };
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }], events: [cached], loadedRange: range });
+  mockQueryEvents.mockResolvedValue(['private-one']);
+  mockGetEvents.mockResolvedValue([{ id: 'private-one', uid: 'private', start: '2026-10-12T12:00:00', calendarIds: { 'cal-1': true } }]);
+  let finish!: (value: { events: never[] }) => void;
+  publicEvents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const pending = useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], range.after, range.before);
+  await vi.waitFor(() => expect(useCalendarStore.getState().events.map(event => event.id)).toContain('private-one'));
+  expect(useCalendarStore.getState().events.map(event => event.id)).toContain(cached.id);
+  expect(useCalendarStore.getState().sourceLoading).toBe(true);
+  expect(useCalendarStore.getState().partialLoadedRange).toEqual(range);
+  expect(useCalendarStore.getState().loading).toBe(false);
+  expect(useCalendarStore.persist.getOptions().partialize?.(useCalendarStore.getState())).toMatchObject({ loadedRange: null });
+  finish({ events: [] });
+  await pending;
+  expect(useCalendarStore.getState().events.map(event => event.id)).toEqual(['private-one']);
+  expect(useCalendarStore.getState().sourceLoading).toBe(false);
+  expect(useCalendarStore.getState().partialLoadedRange).toBeNull();
+  expect(useCalendarStore.persist.getOptions().partialize?.(useCalendarStore.getState())).toMatchObject({ loadedRange: range });
+});
+
+it('shows Atmosphere events while private events load without persisting a complete range', async () => {
+  const range = { after: '2026-10-01T00:00:00Z', before: '2026-11-01T00:00:00Z' };
+  const cached = { id: 'private-cached', uid: 'cached', title: 'Cached private event', start: '2026-10-12T12:00:00', calendarIds: { 'cal-1': true } };
+  const publicEvent = { id: 'atmo:event', uid: 'public', title: 'Community meetup', start: '2026-10-12T13:00:00', calendarIds: { 'atmo:did:plc:alice': true }, source: 'atproto-public' as const };
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }], events: [cached], loadedRange: range });
+  let finish!: (ids: string[]) => void;
+  mockQueryEvents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  mockGetEvents.mockResolvedValue([{ ...cached, id: 'private-fresh' }]);
+  publicEvents.mockResolvedValue({ events: [publicEvent] });
+  const pending = useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], range.after, range.before);
+  try {
+    await vi.waitFor(() => expect(useCalendarStore.getState().events.map(event => event.id)).toContain(publicEvent.id));
+    expect(useCalendarStore.getState().events.map(event => event.id)).toContain(cached.id);
+    expect(useCalendarStore.getState().loading).toBe(true);
+    expect(useCalendarStore.getState().partialLoadedRange).toEqual(range);
+    expect(useCalendarStore.persist.getOptions().partialize?.(useCalendarStore.getState())).toMatchObject({ loadedRange: null });
+  } finally {
+    finish(['private-fresh']);
+    await pending;
+  }
+  expect(useCalendarStore.getState().events.map(event => event.id)).toEqual(['private-fresh', publicEvent.id]);
+  expect(useCalendarStore.getState().partialLoadedRange).toBeNull();
+  expect(useCalendarStore.getState().loading).toBe(false);
+  expect(useCalendarStore.getState().sourceLoading).toBe(false);
+});
+
+it('keeps ready Atmosphere events visible when the private calendar fails', async () => {
+  const range = { after: '2026-10-01T00:00:00Z', before: '2026-11-01T00:00:00Z' };
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }], loadedRange: range });
+  let fail!: (error: Error) => void;
+  mockQueryEvents.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+  publicEvents.mockResolvedValue({ events: [{ id: 'atmo:event', uid: 'public', start: '2026-10-12T13:00:00', calendarIds: { 'atmo:did:plc:alice': true }, source: 'atproto-public' }] });
+  const pending = useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], range.after, range.before);
+  await Promise.resolve();
+  fail(new Error('Private calendar unavailable'));
+  await pending;
+  await vi.waitFor(() => expect(useCalendarStore.getState().events.map(event => event.id)).toContain('atmo:event'));
+  expect(useCalendarStore.getState().error).toBe('Private calendar unavailable');
+  expect(useCalendarStore.getState().partialLoadedRange).toEqual(range);
+  expect(useCalendarStore.persist.getOptions().partialize?.(useCalendarStore.getState())).toMatchObject({ loadedRange: null });
+});
+
+it('shows private events from an extended range before the public lookup finishes', async () => {
+  const range = { after: '2026-10-01T00:00:00Z', before: '2026-11-01T00:00:00Z' };
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }], loadedRange: range });
+  mockQueryEvents.mockResolvedValue(['private-new']);
+  mockGetEvents.mockResolvedValue([{ id: 'private-new', uid: 'private', start: '2026-11-02T12:00:00', calendarIds: { 'cal-1': true } }]);
+  let finish!: (value: { events: never[] }) => void;
+  publicEvents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const pending = useCalendarStore.getState().extendRange(range.after, '2026-12-01T00:00:00Z');
+  await vi.waitFor(() => expect(useCalendarStore.getState().events.map(event => event.id)).toContain('private-new'));
+  expect(useCalendarStore.getState().partialLoadedRange).toEqual({ after: range.after, before: '2026-12-01T00:00:00Z' });
+  expect(useCalendarStore.getState().loadedRange).toEqual(range);
+  finish({ events: [] });
+  await pending;
+  expect(useCalendarStore.getState().sourceLoading).toBe(false);
+});
+
+it('shows Atmosphere events from an extended range before the private lookup finishes', async () => {
+  const range = { after: '2026-10-01T00:00:00Z', before: '2026-11-01T00:00:00Z' };
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }], loadedRange: range });
+  let finish!: (ids: string[]) => void;
+  mockQueryEvents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  publicEvents.mockResolvedValue({ events: [{ id: 'atmo:new', uid: 'public', start: '2026-11-02T13:00:00', calendarIds: { 'atmo:did:plc:alice': true }, source: 'atproto-public' }] });
+  const pending = useCalendarStore.getState().extendRange(range.after, '2026-12-01T00:00:00Z');
+  try {
+    await vi.waitFor(() => expect(useCalendarStore.getState().events.map(event => event.id)).toContain('atmo:new'));
+    expect(useCalendarStore.getState().partialLoadedRange).toEqual({ after: range.after, before: '2026-12-01T00:00:00Z' });
+    expect(useCalendarStore.getState().loadedRange).toEqual(range);
+  } finally {
+    finish([]);
+    await pending;
+  }
+  expect(useCalendarStore.getState().events.map(event => event.id)).toEqual(['atmo:new']);
+  expect(useCalendarStore.getState().loadedRange).toEqual({ after: range.after, before: '2026-12-01T00:00:00Z' });
+});
+
+it('does not publish early Atmosphere results from a superseded window', async () => {
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }] });
+  let finishPrivate!: (ids: string[]) => void;
+  let finishPublic!: (result: { events: CalendarEvent[] }) => void;
+  mockQueryEvents.mockReturnValueOnce(new Promise(resolve => { finishPrivate = resolve; })).mockResolvedValueOnce([]);
+  publicEvents.mockReturnValueOnce(new Promise(resolve => { finishPublic = resolve; })).mockResolvedValueOnce({ events: [{ id: 'atmo:current', uid: 'current', start: '2026-11-02T13:00:00', calendarIds: { 'atmo:did:plc:alice': true }, source: 'atproto-public' }] });
+  const previous = useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], '2026-10-01', '2026-11-01');
+  await useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], '2026-11-01', '2026-12-01');
+  finishPublic({ events: [{ id: 'atmo:previous', uid: 'previous', title: 'Previous meetup', start: '2026-10-02T13:00:00', calendarIds: { 'atmo:did:plc:alice': true }, source: 'atproto-public' }] });
+  await Promise.resolve();
+  expect(useCalendarStore.getState().events.map(event => event.id)).toEqual(['atmo:current']);
+  finishPrivate([]);
+  await previous;
+  expect(useCalendarStore.getState().events.map(event => event.id)).toEqual(['atmo:current']);
+});
+
+it('discards pending public events when the account is reset', async () => {
+  useCalendarStore.setState({ calendars: [{ id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }] });
+  let finish!: (value: { events: never[] }) => void;
+  publicEvents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const pending = useCalendarStore.getState().fetchEvents(['atmo:did:plc:alice'], '2026-10-01', '2026-11-01');
+  await vi.waitFor(() => expect(useCalendarStore.getState().sourceLoading).toBe(true));
+  useCalendarStore.getState().reset();
+  finish({ events: [] });
+  await pending;
+  expect(useCalendarStore.getState().events).toEqual([]);
+  expect(useCalendarStore.getState().partialLoadedRange).toBeNull();
+  expect(useCalendarStore.getState().sourceLoading).toBe(false);
+  expect(useCalendarStore.getState().loadedRange).toBeNull();
+});
+
+it('does not let a slow previous window replace a newer calendar window', async () => {
+  useCalendarStore.setState({ calendars: [{ id: 'cal-1', name: 'Personal' }, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }] });
+  let finish!: (ids: string[]) => void;
+  mockQueryEvents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(['current']);
+  mockGetEvents.mockImplementation(async ids => ids.map((id: string) => ({ id, uid: id, start: '2026-11-02T12:00:00', calendarIds: { 'cal-1': true } })));
+  publicEvents.mockResolvedValue({ events: [] });
+  const previous = useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], '2026-10-01', '2026-11-01');
+  await vi.waitFor(() => expect(mockQueryEvents).toHaveBeenCalledOnce());
+  await useCalendarStore.getState().fetchEvents(['cal-1', 'atmo:did:plc:alice'], '2026-11-01', '2026-12-01');
+  finish(['previous']);
+  await previous;
+  expect(useCalendarStore.getState().events.map(event => event.id)).toEqual(['current']);
+  expect(useCalendarStore.getState().loadedRange).toEqual({ after: '2026-11-01', before: '2026-12-01' });
+});
+
+it('skips hidden Atmosphere reads and reloads after showing the source', async () => {
+  const id = 'atmo:did:plc:alice';
+  useCalendarStore.setState({ calendars: [{ id, name: 'Atmosphere', source: 'atproto-public' }], hiddenCalendarIds: [id] });
+  await useCalendarStore.getState().fetchEvents([id], '2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z');
+  expect(publicEvents).not.toHaveBeenCalled();
+  expect(mockQueryEvents).not.toHaveBeenCalled();
+  useCalendarStore.getState().toggleCalendarVisibility(id);
+  expect(useCalendarStore.getState().loadedRange).toBeNull();
+  publicEvents.mockResolvedValue({ events: [] });
+  await useCalendarStore.getState().ensureRange('2026-10-01T00:00:00Z', '2026-11-01T00:00:00Z');
+  expect(publicEvents).toHaveBeenCalledTimes(1);
+});
+
+it('does not read public RSVPs for background reminder ranges', async () => {
+  const calendar = { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' as const };
+  expect(await loadEventsInRange([calendar], [calendar.id], '2026-10-01T00:00:00Z', '2026-10-08T00:00:00Z')).toEqual([]);
+  expect(publicEvents).not.toHaveBeenCalled();
+  expect(mockQueryEvents).not.toHaveBeenCalled();
+});
+
+it('reloads a cached private-only range when Atmosphere first appears', async () => {
+  const personal = { id: 'cal-1', name: 'Personal' };
+  useCalendarStore.setState({ calendars: [personal], loadedRange: { after: '2026-10-01T00:00:00Z', before: '2026-12-01T00:00:00Z' } });
+  mockGetCalendars.mockResolvedValue([personal, { id: 'atmo:did:plc:alice', name: 'Atmosphere', source: 'atproto-public' }]);
+  await useCalendarStore.getState().fetchCalendars();
+  expect(useCalendarStore.getState().loadedRange).toBeNull();
+});
+
+it('keeps refreshed public ranges within the reader’s 366-day budget', async () => {
+  const id = 'atmo:did:plc:alice';
+  useCalendarStore.setState({ calendars: [{ id, name: 'Atmosphere', source: 'atproto-public' }], loadedRange: { after: '2026-01-01T00:00:00Z', before: '2026-12-31T00:00:00Z' } });
+  publicEvents.mockResolvedValue({ events: [] });
+  await useCalendarStore.getState().extendRange('2026-12-30T00:00:00Z', '2027-12-30T00:00:00Z');
+  const range = useCalendarStore.getState().loadedRange!;
+  expect(Date.parse(range.before) - Date.parse(range.after)).toBeLessThanOrEqual(366 * 86400_000);
 });

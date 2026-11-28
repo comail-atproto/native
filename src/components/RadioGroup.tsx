@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, ViewStyle } from 'react-native';
-import { spacing, radius, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 
 interface RadioOption {
@@ -24,7 +25,8 @@ interface RadioGroupProps {
  */
 export default function RadioGroup({ options, value, onChange, style }: RadioGroupProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <View style={[styles.container, style]} accessibilityRole="radiogroup">
       {options.map((opt) => {
@@ -48,7 +50,7 @@ export default function RadioGroup({ options, value, onChange, style }: RadioGro
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: {
     flexDirection: 'row',

@@ -6,7 +6,8 @@ import {
   Archive, Trash2, ShieldAlert, ShieldCheck, MailOpen, Mail, Star, Pin, PinOff, FolderInput,
   type AppIcon,
 } from './icons';
-import { typography, type ThemePalette } from '../theme/tokens';
+import { type Typography, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 import { useLocaleStore } from '../stores/locale-store';
 import type { SwipeAction, SwipeMode } from '../stores/settings-store';
@@ -129,7 +130,8 @@ export const SwipeableRow = React.memo(function SwipeableRow({
   children, leftAction, rightAction, context, onAction, mode = 'instant',
 }: SwipeableRowProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const dx = useRef(new Animated.Value(0)).current;
   const claimed = useRef(false);
@@ -365,7 +367,7 @@ export const SwipeableRow = React.memo(function SwipeableRow({
   );
 }, sameRowProps);
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     wrap: { position: 'relative', backgroundColor: c.background, overflow: 'hidden' },
     content: { backgroundColor: c.background },

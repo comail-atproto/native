@@ -1,3 +1,4 @@
+import type { ParsedMail } from '../lib/space-mail/wire';
 // ─── JMAP Session & Core ─────────────────────────────────
 
 export interface JMAPSession {
@@ -54,6 +55,9 @@ export interface BodyPart {
 }
 
 export interface Attachment {
+  embeddedSlices?: Record<string, ParsedMail>;
+  embedded?: ParsedMail;
+  embeddedError?: 'invalid_mime';
   blobId: string;
   type: string;
   name?: string;
@@ -63,6 +67,8 @@ export interface Attachment {
 }
 
 export interface Email {
+  /** The verified original is available, but its MIME view could not be decoded. */
+  displayError?: 'invalid_mime';
   id: string;
   threadId: string;
   mailboxIds: Record<string, boolean>;
@@ -482,6 +488,9 @@ export interface Alert {
 
 export interface CalendarEvent {
   id: string;
+  source?: 'atproto-public';
+  // Client-only attendance of the signed-in actor, independent of event status.
+  atmoAttendance?: 'hosting' | 'going' | 'interested';
   '@type'?: 'Event' | 'Task';
   uid: string;
   calendarIds: Record<string, boolean>;
@@ -547,6 +556,11 @@ export interface CalendarRights {
   mayReadItems?: boolean;
   mayWriteAll?: boolean;
   mayWriteOwn?: boolean;
+  mayAddItems?: boolean;
+  mayUpdateAll?: boolean;
+  mayUpdateOwn?: boolean;
+  mayRemoveAll?: boolean;
+  mayRemoveOwn?: boolean;
   mayUpdatePrivate?: boolean;
   mayRSVP?: boolean;
   mayShare?: boolean;
@@ -555,6 +569,7 @@ export interface CalendarRights {
 
 export interface Calendar {
   id: string;
+  source?: 'atproto-public';
   name: string;
   description?: string | null;
   color?: string;

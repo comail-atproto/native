@@ -8,11 +8,12 @@ describe('Comail themes', () => {
     expect(resolvePalette(scheme, null)).toEqual(resolvePalette(scheme, 'builtin-comail'));
   });
 
-  it('offers the regular Comail paper and charcoal palettes', () => {
+  it('uses brand paper for surfaces and Cammie Blue for controls', () => {
     const light = resolvePalette('light', 'builtin-comail');
-    expect(light.background).toBe('#dfe0c0');
+    expect(light.background).toBe('#f5f5e0');
     expect(light.card).toBe('#f5f5e0');
     expect(light.text).toBe('#012102');
+    expect(light.primary).toBe('#3fa1c0');
     const dark = resolvePalette('dark', 'builtin-comail');
     expect(dark.background).toBe('#1c1f24');
     expect(dark.text).toBe('#e7e9ea');
@@ -51,5 +52,18 @@ it('keeps service error messages readable across every selectable palette and lo
       const b = relativeLuminance(background!);
       expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), `${id} ${scheme}`).toBeGreaterThanOrEqual(4.5);
     }
+  }
+});
+
+it.each(['light', 'dark'] as const)('keeps Comail text and buttons readable in %s mode', scheme => {
+  const palette = resolvePalette(scheme, 'builtin-comail');
+  for (const [foreground, background] of [
+    [palette.text, palette.background],
+    [palette.textSecondary, palette.background],
+    [palette.primaryForeground, palette.primary],
+  ]) {
+    const a = relativeLuminance(parseColor(foreground)!);
+    const b = relativeLuminance(parseColor(background)!);
+    expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toBeGreaterThanOrEqual(4.5);
   }
 });

@@ -2,6 +2,7 @@ import { jmapClient } from './jmap-client';
 import { CAPABILITIES } from './types';
 import type { Calendar, CalendarEvent, CalendarRights, JMAPMethodCall } from './types';
 import { assertSetResult } from './jmap-result';
+import { getAtmoCalendar } from './comail-atmo-calendar';
 import { getEffectiveTimeZone } from '../lib/calendar-timezone';
 import { SCAN_PROPERTIES, type ScannedCalendarObject } from '../lib/calendar-component-detection';
 import {
@@ -121,7 +122,7 @@ const EXPANDED_EVENT_PROPERTIES = [...CALENDAR_EVENT_PROPERTIES, 'baseEventId', 
 
 // Client-side fields that must never reach CalendarEvent/set.
 const CLIENT_ONLY_EVENT_KEYS = [
-  'originalId', 'baseEventId', 'originalCalendarIds', 'accountId', 'isShared', 'localAccountId',
+  'source', 'originalId', 'baseEventId', 'originalCalendarIds', 'accountId', 'isShared', 'localAccountId',
 ];
 
 function stripClientOnlyFields(payload: Record<string, unknown>): void {
@@ -305,6 +306,8 @@ function rememberSyntheticIdProbe(key: string, pending: Promise<any>): void {
  * extra round trip.
  */
 export function supportsSyntheticCalendarIds(): Promise<boolean> {
+  // Comail defines occurrence IDs itself; it has no Stalwart version to probe.
+  if (jmapClient.comailAccount) return Promise.resolve(true);
   const key = syntheticIdProbeKey();
   if (!key) return Promise.resolve(false);
   if (!syntheticIdSupport.has(key)) {
@@ -323,13 +326,23 @@ export function resetSyntheticIdSupport(): void {
 export async function getCalendars(): Promise<Calendar[]> {
   const accountId = jmapClient.accountId;
   const probeKey = syntheticIdProbeKey();
-  const carriesProbe = !!probeKey && !syntheticIdSupport.has(probeKey);
+  const carriesProbe = !jmapClient.comailAccount && !!probeKey && !syntheticIdSupport.has(probeKey);
   const methodCalls: [string, Record<string, unknown>, string][] = [['Calendar/get', { accountId }, '0']];
   if (carriesProbe) methodCalls.push(syntheticIdProbeCall(accountId));
   const pending = jmapClient.request(methodCalls, USING);
   if (carriesProbe) rememberSyntheticIdProbe(probeKey!, pending);
   const res = await pending;
-  const own = methodResult<{ list: Calendar[] }>(res).list ?? [];
+  const own = (methodResult<{ list: Calendar[] }>(res).list ?? []).map(calendar => {
+    const rights = calendar.myRights;
+    if (!jmapClient.comailAccount || !rights) return calendar;
+    // The stock editor's broad write grants include create, update and delete.
+    // Inbox reports these separately; do not turn a partial grant into full write.
+    return { ...calendar, myRights: {
+      ...rights,
+      mayWriteAll: rights.mayWriteAll ?? !!(rights.mayAddItems && rights.mayUpdateAll && rights.mayRemoveAll),
+      mayWriteOwn: rights.mayWriteOwn ?? !!(rights.mayAddItems && rights.mayUpdateOwn && rights.mayRemoveOwn),
+    } };
+  });
 
   // Calendars shared with the user live in other session accounts. Failures
   // there (revoked share, transient error) must not hide the user's own
@@ -362,13 +375,14 @@ export async function getCalendars(): Promise<Calendar[]> {
       }
     }),
   );
-  return [...own, ...shared.flat()];
+  const atmosphere = getAtmoCalendar();
+  return [...own, ...shared.flat(), ...(atmosphere ? [atmosphere] : [])];
 }
 
 const QUERY_PAGE_SIZE = 1000;
-// Backstop against a server that keeps returning full pages; 20 pages is far
-// beyond any real calendar window and keeps a bug from looping forever.
-const QUERY_MAX_PAGES = 20;
+const queryPageSize = () => jmapClient.comailAccount ? 64 : QUERY_PAGE_SIZE;
+// Keep the same object bound when Comail returns smaller pages.
+const QUERY_MAX_OBJECTS = 20_000;
 
 /**
  * Query event ids in a date window. `after`/`before` are instants (ISO, as
@@ -401,10 +415,10 @@ export async function queryEvents(
       ? { operator: 'AND', conditions }
       : undefined;
   const ids: string[] = [];
-  for (let page = 0; page < QUERY_MAX_PAGES; page++) {
+  for (let page = 0; page < Math.ceil(QUERY_MAX_OBJECTS / queryPageSize()); page++) {
     const args: Record<string, unknown> = {
       accountId: account,
-      limit: QUERY_PAGE_SIZE,
+      limit: queryPageSize(),
       position: ids.length,
     };
     if (timeZone) args.timeZone = timeZone;
@@ -415,7 +429,7 @@ export async function queryEvents(
     );
     const batch = methodResult<{ ids: string[] }>(res).ids ?? [];
     ids.push(...batch);
-    if (batch.length < QUERY_PAGE_SIZE) break;
+    if (batch.length < queryPageSize()) break;
   }
   return ids;
 }
@@ -442,12 +456,12 @@ export async function queryExpandedEvents(
     before: toLocalDateTime(before, timeZone),
   };
   const ids: string[] = [];
-  for (let page = 0; page < QUERY_MAX_PAGES; page++) {
+  for (let page = 0; page < Math.ceil(QUERY_MAX_OBJECTS / queryPageSize()); page++) {
     const args: Record<string, unknown> = {
       accountId: account,
       filter,
       expandRecurrences: true,
-      limit: QUERY_PAGE_SIZE,
+      limit: queryPageSize(),
       position: ids.length,
     };
     if (timeZone) args.timeZone = timeZone;
@@ -455,14 +469,14 @@ export async function queryExpandedEvents(
     const entry = res?.methodResponses?.[0];
     if (
       entry?.[0] === 'error'
-      && entry[1]?.type === 'invalidArguments'
-      && /expanded recurrences exceeds/i.test(entry[1]?.description ?? '')
+      && (entry[1]?.type === 'expandDurationTooLarge'
+        || entry[1]?.type === 'invalidArguments' && /expanded recurrences exceeds/i.test(entry[1]?.description ?? ''))
     ) {
       return null;
     }
     const batch = methodResult<{ ids: string[] }>(res).ids ?? [];
     ids.push(...batch);
-    if (batch.length < QUERY_PAGE_SIZE) break;
+    if (batch.length < queryPageSize()) break;
   }
   return ids;
 }
@@ -493,7 +507,7 @@ export async function hydrateExpandedOccurrences(
       [['CalendarEvent/get', {
         accountId: account,
         ids: baseIds.slice(i, i + batchSize),
-        properties: [...RECURRENCE_BASE_PROPERTIES],
+        ...(jmapClient.comailAccount ? {} : { properties: [...RECURRENCE_BASE_PROPERTIES] }),
         ...(timeZone ? { timeZone } : {}),
       }, '0']],
       USING,
@@ -513,7 +527,7 @@ export async function hydrateExpandedOccurrences(
  */
 export async function scanCalendarObjects(accountId?: string): Promise<ScannedCalendarObject[]> {
   const account = accountId || jmapClient.accountId;
-  const pageSize = 1000;
+  const pageSize = queryPageSize();
   const ids: string[] = [];
   for (let position = 0; ; position += pageSize) {
     const res = await jmapClient.request(
@@ -532,13 +546,54 @@ export async function scanCalendarObjects(accountId?: string): Promise<ScannedCa
       [['CalendarEvent/get', {
         accountId: account,
         ids: ids.slice(i, i + batchSize),
-        properties: SCAN_PROPERTIES,
+        ...(jmapClient.comailAccount ? {} : { properties: SCAN_PROPERTIES }),
       }, '0']],
       USING,
     );
     all.push(...(methodResult<{ list: ScannedCalendarObject[] }>(res).list ?? []));
   }
   return all;
+}
+
+function comailEventProjections(res: unknown, index = 0): CalendarEvent[] {
+  const projected = methodResult<{ list: CalendarEvent[]; state: string }>(res, index);
+  const utc = methodResult<{ list: Partial<CalendarEvent>[]; state: string }>(res, index + 1);
+  if (projected.state !== utc.state) throw new Error('Calendar changed while loading. Try again.');
+  const times = new Map((utc.list ?? []).map(event => [event.id, event]));
+  return (projected.list ?? []).map(event => {
+    const projection = times.get(event.id);
+    if (!projection) throw new Error('Invalid Comail calendar response. Try again.');
+    return normalizeTaskProgress(normalizeRecurrenceProperties({ ...event, utcStart: projection.utcStart, utcEnd: projection.utcEnd }));
+  });
+}
+
+// JMAP result references let query, event data and UTC times travel together.
+// Inbox can read one canonical snapshot for the whole page; recurrence is
+// expanded locally from complete series instead of fetching bases again.
+export async function getComailEventsInRange(calendarIds: string[], after: string, before: string): Promise<CalendarEvent[]> {
+  const timeZone = getUserTimeZone();
+  const conditions: Record<string, unknown>[] = [];
+  if (calendarIds.length) conditions.push(buildInCalendarFilter(calendarIds));
+  conditions.push({ after: toLocalDateTime(after, timeZone), before: toLocalDateTime(before, timeZone) });
+  const filter = conditions.length === 1 ? conditions[0] : { operator: 'AND', conditions };
+  const all: CalendarEvent[] = [];
+  for (let page = 0; page < Math.ceil(QUERY_MAX_OBJECTS / 64); page++) {
+    const args = { accountId: jmapClient.accountId, ...(timeZone ? { timeZone } : {}) };
+    const reference = { resultOf: 'range', name: 'CalendarEvent/query', path: '/ids' };
+    const res = await jmapClient.request([
+      ['CalendarEvent/query', { ...args, filter, position: all.length, limit: 64 }, 'range'],
+      ['CalendarEvent/get', { ...args, '#ids': reference }, 'events'],
+      ['CalendarEvent/get', { ...args, '#ids': reference, properties: ['id', 'utcStart', 'utcEnd'] }, 'utc-times'],
+    ], USING);
+    const query = methodResult<{ ids: string[]; queryState: string }>(res);
+    const data = methodResult<{ list: CalendarEvent[]; state: string }>(res, 1);
+    if (query.queryState !== data.state) throw new Error('Calendar changed while loading. Try again.');
+    const events = comailEventProjections(res, 1);
+    if (events.length !== query.ids.length) throw new Error('Incomplete Comail calendar response. Try again.');
+    all.push(...events);
+    if (query.ids.length < 64) return all;
+  }
+  throw new Error('Too many calendar events in this range. Choose a shorter range.');
 }
 
 export async function getEvents(
@@ -559,28 +614,19 @@ export async function getEvents(
     const calls: JMAPMethodCall[] = [['CalendarEvent/get', {
       accountId: account,
       ids: batch,
-      properties: comail ? properties.filter(property => property !== 'recurrenceOverrides') : properties,
+      ...(comail ? {} : { properties }),
       ...(timeZone ? { timeZone } : {}),
     }, '0']];
-    // Comail's UTC projection and recurrence overrides must be requested separately.
+    // Inbox rejects absent optional properties and cannot combine UTC with
+    // recurrence overrides. Read its full event, then add UTC separately.
     if (comail) calls.push(['CalendarEvent/get', {
-      accountId: account, ids: batch, properties: ['id', 'recurrenceOverrides'],
+      accountId: account, ids: batch, properties: ['id', 'utcStart', 'utcEnd'],
       ...(timeZone ? { timeZone } : {}),
-    }, 'recurrence-overrides']);
+    }, 'utc-times']);
     const res = await jmapClient.request(calls, USING);
-    const projected = methodResult<{ list: CalendarEvent[]; state: string }>(res);
-    let list = projected.list ?? [];
-    if (comail) {
-      const recurrence = methodResult<{ list: Partial<CalendarEvent>[]; state: string }>(res, 1);
-      if (projected.state !== recurrence.state) throw new Error('Calendar changed while loading. Try again.');
-      const overrides = new Map((recurrence.list ?? []).map(event => [event.id, event]));
-      list = list.map(event => {
-        const projection = overrides.get(event.id);
-        if (!projection) throw new Error('Invalid Comail calendar response. Try again.');
-        return { ...event, recurrenceOverrides: projection.recurrenceOverrides ?? null };
-      });
-    }
-    all.push(...list.map((e) => normalizeTaskProgress(normalizeRecurrenceProperties(e))));
+    const list = comail ? comailEventProjections(res)
+      : (methodResult<{ list: CalendarEvent[] }>(res).list ?? []).map(event => normalizeTaskProgress(normalizeRecurrenceProperties(event)));
+    all.push(...list);
   }
   return all;
 }
@@ -621,6 +667,7 @@ export async function createEvent(
   sendSchedulingMessages?: boolean,
   targetAccountId?: string,
 ): Promise<CalendarEvent> {
+  if (calendarId.startsWith('atmo:')) throw new Error('Atmosphere calendars are read-only. Open the event in Atmo to make changes.');
   const accountId = targetAccountId || jmapClient.accountId;
   const payload: Record<string, unknown> = { ...event, calendarIds: { [calendarId]: true } };
   stripClientOnlyFields(payload);
@@ -699,6 +746,7 @@ export async function updateEvent(
   sendSchedulingMessages?: boolean,
   targetAccountId?: string,
 ): Promise<void> {
+  if (id.startsWith('atmo:')) throw new Error('Atmosphere events are read-only. Open the event in Atmo to make changes.');
   const accountId = targetAccountId || jmapClient.accountId;
   const patch: Record<string, unknown> = { ...changes };
   stripClientOnlyFields(patch);
@@ -717,6 +765,7 @@ export async function deleteEvents(
   sendSchedulingMessages?: boolean,
   targetAccountId?: string,
 ): Promise<void> {
+  if (ids.some(id => id.startsWith('atmo:'))) throw new Error('Atmosphere events are read-only. Open the event in Atmo to make changes.');
   const accountId = targetAccountId || jmapClient.accountId;
   const res = await jmapClient.request(
     [['CalendarEvent/set', setArgs(accountId, { destroy: ids }, sendSchedulingMessages), '0']],

@@ -4,7 +4,8 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { ChevronDown } from '../icons';
 import { format, parseISO } from 'date-fns';
 import type { RecurrenceRule } from '../../api/types';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { Button } from '..';
 import { useCalendarLocale } from '../../lib/calendar-locale';
@@ -45,7 +46,8 @@ function InlineSelect<T extends string | number>({
   flex?: boolean;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const [open, setOpen] = React.useState(false);
   const selected = options.find((o) => o.value === value);
   return (
@@ -90,7 +92,8 @@ function NumberInput({
   accessibilityLabel?: string;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const [text, setText] = React.useState(String(value));
   React.useEffect(() => setText(String(value)), [value]);
   return (
@@ -112,7 +115,8 @@ function NumberInput({
 
 export function RecurrenceEditor({ rule, eventStart, onSave, onCancel }: RecurrenceEditorProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const { locale, t } = useCalendarLocale();
 
   const [value, setValue] = React.useState<RecurrenceEditorValue>(() =>
@@ -294,7 +298,7 @@ export function RecurrenceEditor({ rule, eventStart, onSave, onCancel }: Recurre
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: {
       borderWidth: 1,

@@ -85,6 +85,13 @@ export async function uploadBlob(
   options: UploadBlobOptions = {},
 ): Promise<UploadResult> {
   const accountId = jmapClient.accountId;
+  if (jmapClient.isPDSMail) {
+    const bytes = await new File(uri).bytes();
+    if (options.signal?.aborted) throw abortError();
+    const result = await jmapClient.uploadPrivateBlob(bytes, type || 'application/octet-stream');
+    options.onProgress?.(bytes.byteLength, bytes.byteLength);
+    return result;
+  }
   const uploadUrl = uploadUrlFor(accountId);
   const contentType = type || 'application/octet-stream';
   const { signal } = options;
@@ -231,6 +238,10 @@ export async function uploadBytes(
   // folder has to be uploaded to that account, not the user's own.
   accountId?: string,
 ): Promise<UploadResult> {
+  if (jmapClient.isPDSMail) {
+    if (accountId && accountId !== jmapClient.accountId) throw new Error('Choose the account that owns this message');
+    return jmapClient.uploadPrivateBlob(bytes, type || 'application/octet-stream');
+  }
   const targetAccountId = accountId ?? jmapClient.accountId;
   const uploadUrl = uploadUrlFor(targetAccountId);
 
