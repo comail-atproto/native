@@ -683,6 +683,23 @@ export async function getEmailListDelta(
   };
 }
 
+export type ParsedEmailBlob = Pick<Email, 'subject' | 'from' | 'sentAt' | 'textBody' | 'htmlBody' | 'bodyValues' | 'attachments'>;
+
+export async function parseEmailBlob(blobId: string, accountIdOverride?: string): Promise<ParsedEmailBlob> {
+  const owner = jmapClient.snapshot();
+  const accountId = accountIdOverride ?? jmapClient.accountId;
+  const response = await jmapClient.request([['Email/parse', { accountId, blobIds: [blobId],
+    properties: ['subject', 'from', 'sentAt', 'textBody', 'htmlBody', 'bodyValues', 'attachments'], fetchAllBodyValues: true }, 'parse']]);
+  const current = jmapClient.snapshot();
+  if (current.credentials !== owner.credentials || current.accountId !== owner.accountId)
+    throw new Error('The active account changed. Reopen this screen.');
+  const result = requireMethodResult<{ accountId: string; parsed?: Record<string, ParsedEmailBlob> | null }>(response, 'parse', 'Email/parse');
+  if (result.accountId !== accountId) throw new Error('Choose the account that owns this attachment.');
+  const parsed = result.parsed?.[blobId];
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('This attached message cannot be displayed.');
+  return parsed;
+}
+
 export async function getEmails(ids: string[], accountIdOverride?: string): Promise<Email[]> {
   return (await getEmailsWithState(ids, accountIdOverride)).list;
 }
@@ -1399,6 +1416,7 @@ export interface OutgoingEmail {
   // Pre-assigned Message-ID (e.g. when re-sending a draft); generated when absent.
   messageId?: string;
   requestReadReceipt?: boolean;
+  requestDsn?: boolean;
   /**
    * SMTP MAIL FROM when it must differ from the header From - a catch-all
    * alias on an owned domain is sent through the identity's envelope while
@@ -1416,6 +1434,20 @@ export interface SendEmailResult {
   emailSubmissionId?: string;
   /** Post-send filing/cleanup problem (message did go out). */
   filingWarning?: string;
+  privateDeliveryStatus?: string;
+  privateRecipientOutcomes?: Array<{ address: string; status: string }>;
+}
+
+export class PrivateDeliveryOutcomeError extends Error {
+  readonly uncertain: boolean;
+  constructor(readonly status: string, readonly recipients: Array<{ address: string; status: string }>) {
+    const uncertain = status === 'ambiguous' || recipients.some(recipient => recipient.status === 'ambiguous');
+    super(uncertain
+      ? 'Delivery outcome is uncertain. Check Scheduled and Sent before sending again.'
+      : 'Delivery failed for one or more recipients. Check Scheduled and Sent before sending again.');
+    this.name = 'PrivateDeliveryOutcomeError';
+    this.uncertain = uncertain;
+  }
 }
 
 function toMessageIdList(value: string[] | string | undefined): string[] | undefined {
@@ -1544,6 +1576,28 @@ export async function sendEmail(
 ): Promise<SendEmailResult> {
   const accountId = opts?.accountId ?? jmapClient.accountId;
   const emailCreate = buildEmailCreate(email);
+  if (jmapClient.isPDSMail) {
+    if (accountId !== jmapClient.accountId) throw new Error('Choose the account that owns this message');
+    if (holdForSeconds && holdForSeconds > 0 && !jmapClient.hasDelayedSend()) throw new Error('Scheduled send is unavailable for this account');
+    const recipients = (dedupeAddresses(cleanAddresses([...email.to, ...(email.cc ?? []), ...(email.bcc ?? [])])) ?? [])
+      .map(address => address.email);
+    if (!recipients.length) throw new Error('No recipients');
+    const sent = await jmapClient.sendPrivateEmail(emailCreate, { sender: email.envelopeMailFrom || email.from[0]?.email || '',
+      recipients, sentMailboxId, ...(holdForSeconds && holdForSeconds > 0 ? { delayedUntil: new Date(Date.now() + holdForSeconds * 1000).toISOString(), delaySeconds: holdForSeconds } : {}),
+      requestDsn: email.requestDsn });
+    if (!['queued', 'retry', 'accepted', 'complete'].includes(sent.submission.status)
+      || sent.submission.recipients.some(recipient => !['queued', 'retry', 'accepted'].includes(recipient.status)))
+      throw new PrivateDeliveryOutcomeError(sent.submission.status, sent.submission.recipients);
+    let filingWarning: string | undefined;
+    if (opts?.draftId) {
+      try { await destroyEmails([opts.draftId], accountId); }
+      catch { filingWarning = 'Old draft cleanup failed'; }
+    }
+    return { scheduled: !!(holdForSeconds && holdForSeconds > 0), emailId: sent.emailId,
+      emailSubmissionId: sent.submission.id, filingWarning,
+      privateDeliveryStatus: sent.submission.status, privateRecipientOutcomes: sent.submission.recipients,
+      ...(sent.sendAt ? { sendAt: sent.sendAt } : {}) };
+  }
   const viaDrafts = !!opts?.draftsMailboxId;
   if (viaDrafts) {
     emailCreate.mailboxIds = { [opts!.draftsMailboxId!]: true };
@@ -1712,6 +1766,13 @@ export async function saveDraftVersion(
   const emailCreate = buildEmailCreate(email);
   emailCreate.mailboxIds = { [draftsMailboxId]: true };
   emailCreate.keywords = { $seen: true, $draft: true };
+  if (jmapClient.isPDSMail) {
+    if (accountId !== jmapClient.accountId) throw new Error('Choose the account that owns this draft');
+    const id = await jmapClient.savePrivateDraft(emailCreate, previousDraftId);
+    const response = await jmapClient.request([['Email/get', { accountId, ids: [id], properties: ['attachments'] }, '0']]);
+    const attachments = (response.methodResponses[0]?.[1]?.list?.[0]?.attachments ?? []) as Attachment[];
+    return { id, attachments };
+  }
   const res = await jmapClient.request([
     ['Email/set', { accountId, create: { draft: emailCreate } }, '0'],
     // `#draft` is the creation id (RFC 8620 §5.3). Stalwart 0.16 does not
@@ -1770,6 +1831,10 @@ export interface ScheduledEmail {
   to?: EmailAddress[];
   from?: EmailAddress[];
   preview?: string;
+  recipientOutcomes?: Array<{ address: string; status: string }>;
+  messageUnavailable?: boolean;
+  immediatePending?: boolean;
+  deliveryUncertain?: boolean;
 }
 
 // List pending (not-yet-delivered, not cancelled) scheduled submissions whose
@@ -1779,6 +1844,36 @@ export interface ScheduledEmail {
 // primary-only lookup never found it, so it could not be cancelled (webmail
 // #874). Empty when no account supports FUTURERELEASE.
 export async function listScheduledEmails(): Promise<ScheduledEmail[]> {
+  if (jmapClient.isPDSMail) {
+    const accountId = jmapClient.accountId;
+    const account = jmapClient.comailAccount;
+    const authHeader = jmapClient.authHeader;
+    const checkAccount = () => {
+      if (jmapClient.accountId !== accountId || jmapClient.comailAccount !== account || jmapClient.authHeader !== authHeader)
+        throw new Error('account_changed');
+    };
+    const statuses = await jmapClient.privateScheduledSubmissions();
+    checkAccount();
+    if (!statuses.length) return [];
+    const ids = statuses.map(status => status.logicalMessageId);
+    const response = await jmapClient.request([['Email/get', { accountId, ids, properties: EMAIL_LIST_PROPERTIES }, '0']]);
+    checkAccount();
+    const emails = new Map(((response.methodResponses[0]?.[1]?.list ?? []) as Email[]).map(email => [email.id, email]));
+    const result = statuses.map(status => {
+      const email = emails.get(status.logicalMessageId);
+      return { accountId, emailSubmissionId: status.id, emailId: status.logicalMessageId,
+        identityId: accountId, threadId: email?.threadId,
+        sendAt: new Date((status.notBefore || Math.floor(Date.now() / 1000)) * 1000).toISOString(), immediatePending: status.notBefore === 0,
+        deliveryUncertain: status.status === 'ambiguous' || status.recipients.some(recipient => recipient.status === 'ambiguous'),
+        undoStatus: 'pending', subject: email?.subject ?? 'Message unavailable',
+        to: email?.to ?? status.recipients.map(recipient => ({ email: recipient.address })),
+        from: email?.from ?? [{ email: status.sender }], preview: email?.preview,
+        messageUnavailable: !email,
+        recipientOutcomes: status.recipients };
+    });
+    checkAccount();
+    return result;
+  }
   const accountIds = jmapClient.getSubmissionAccountIds().filter((id) => jmapClient.hasDelayedSend(id));
   const out: ScheduledEmail[] = [];
   for (const accountId of accountIds) {
@@ -1872,6 +1967,11 @@ async function listScheduledEmailsIn(accountId: string): Promise<ScheduledEmail[
 // delivery is stopped (matches the webmail behaviour). `accountIdOverride` is
 // the account holding the submission (see `ScheduledEmail.accountId`).
 export async function cancelScheduledSend(emailSubmissionId: string, accountIdOverride?: string): Promise<void> {
+  if (jmapClient.isPDSMail) {
+    if (accountIdOverride && accountIdOverride !== jmapClient.accountId) throw new Error('Choose the account that owns this message');
+    await jmapClient.cancelPrivateSubmission(emailSubmissionId);
+    return;
+  }
   const accountId = accountIdOverride ?? jmapClient.accountId;
   const res = await jmapClient.request(
     [['EmailSubmission/set', {
@@ -1914,6 +2014,14 @@ export async function rescheduleScheduledSend(
   holdForSeconds: number,
   recipients?: EmailAddress[],
 ): Promise<{ emailSubmissionId?: string; sendAt?: string }> {
+  if (jmapClient.isPDSMail) {
+    if (scheduled.accountId && scheduled.accountId !== jmapClient.accountId) throw new Error('Choose the account that owns this message');
+    const seconds = Math.max(0, Math.ceil(holdForSeconds));
+    if (seconds > 0 && (!jmapClient.hasDelayedSend() || seconds > jmapClient.getMaxDelayedSend())) throw new Error('Scheduled send is unavailable for this time');
+    const notBefore = seconds ? Math.ceil(Date.now() / 1000) + seconds : 0;
+    const replacement = await jmapClient.reschedulePrivateSubmission(scheduled.emailSubmissionId, notBefore);
+    return { emailSubmissionId: replacement.id, sendAt: notBefore ? new Date(notBefore * 1000).toISOString() : undefined };
+  }
   const accountId = scheduled.accountId ?? jmapClient.accountId;
   // "Send now" is a 1-second hold, so the replacement can still be withdrawn.
   const holdFor = Math.max(1, Math.ceil(holdForSeconds));

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, Text, StyleSheet, ViewStyle, ActivityIndicator } from 'react-native';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 
 /**
@@ -44,7 +45,8 @@ export default function Button({
   accessibilityLabel,
 }: ButtonProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const isDisabled = disabled || loading;
   const spinnerColor = variant === 'default'
     ? c.primaryForeground
@@ -85,7 +87,7 @@ export default function Button({
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     base: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'center',

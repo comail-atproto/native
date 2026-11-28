@@ -16,9 +16,9 @@ import {
   type AppIcon,
 } from '../icons';
 import type { Calendar } from '../../api/types';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
 import { useColors } from '../../theme/colors';
-import { useAnimDuration } from '../../theme/dynamic';
+import { useAnimDuration, useTypography } from '../../theme/dynamic';
 import { CALENDAR_COLOR_PALETTE, calendarColorName, getCalendarColor } from '../../lib/calendar-utils';
 import { BIRTHDAY_CALENDAR_ID } from '../../lib/birthday-calendar';
 import { isWritableCalendar } from '../../lib/calendar-editability';
@@ -86,7 +86,8 @@ export function CalendarSidebarDrawer({
   isSubscriptionCalendar,
 }: CalendarSidebarDrawerProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const slideX = React.useRef(new Animated.Value(-Dimensions.get('window').width)).current;
   const overlayOpacity = React.useRef(new Animated.Value(0)).current;
   const openDuration = useAnimDuration(240);
@@ -311,7 +312,8 @@ function Section({
   isSubscriptionCalendar?: (calendarId: string) => boolean;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   // Neighbours a calendar can move past: the server calendars of this section.
   const orderable = calendars.filter((cal) => cal.id !== BIRTHDAY_CALENDAR_ID);
@@ -479,10 +481,10 @@ function Section({
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   overlayPress: { flex: 1 },

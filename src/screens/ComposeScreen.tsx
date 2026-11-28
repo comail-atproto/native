@@ -19,7 +19,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as Clipboard from 'expo-clipboard';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 import { Button, IdentitySheet } from '../components';
 import { TemplateSheet } from '../components/TemplateSheet';
@@ -38,14 +39,20 @@ import { useSettingsStore } from '../stores/settings-store';
 import { useHasContacts } from '../lib/capabilities';
 import { isTrustedSendersSyncOn } from '../lib/trusted-senders';
 import { useAccountStore } from '../stores/account-store';
+import { useAuthStore } from '../stores/auth-store';
+import { useOutboxStore } from '../stores/outbox-store';
+import { generateUUID } from '../lib/uuid';
+import {
+  composerClosed, composerOpened, DraftKeptOnDeviceError, forgetRescuedDraft, saveDraftWithRecovery,
+} from '../lib/compose-rescue';
 import { useSendUndoStore } from '../stores/send-undo-store';
 import { toast } from '../stores/toast-store';
 import { type EmailTemplate } from '../stores/templates-store';
 import { getIdentities } from '../api/identity';
 import {
-  sendEmail, saveDraftVersion, destroyEmails, patchKeywordsForEmails, type OutgoingAttachment, type OutgoingEmail,
+  sendEmail, saveDraftVersion, destroyEmails, patchKeywordsForEmails, PrivateDeliveryOutcomeError, type OutgoingAttachment, type OutgoingEmail,
 } from '../api/email';
-import { jmapClient, RequestTimeoutError, ScheduleTooLateError } from '../api/jmap-client';
+import { jmapClient, AuthenticationError, RequestTimeoutError, ScheduleTooLateError } from '../api/jmap-client';
 import { uploadBlob, uploadBytes } from '../api/blob';
 import { buildReplyRecipients, type ReplySource } from '../lib/reply-recipients';
 import { buildReplySubject, buildForwardSubject } from '../lib/subject-prefix';
@@ -201,7 +208,8 @@ function RecipientChip({
   onLongPress?: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const label = recipient.group
     ? t('email_composer.group_chip', '{name} ({count})', {
@@ -240,7 +248,8 @@ function SuggestionList({
   onPressIn?: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   return (
     <View style={styles.suggestionBox}>
@@ -282,7 +291,8 @@ function AttachmentChip({
   onPress: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const pct = attachment.progress != null ? Math.round(attachment.progress * 100) : null;
   return (
@@ -340,7 +350,8 @@ function ToolbarButton({
   label?: string;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Pressable
       onPress={onPress}
@@ -373,7 +384,8 @@ function OptionsSheet({
   cancelLabel: string;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Modal supportedOrientations={MODAL_ORIENTATIONS} visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={styles.modalBackdrop} onPress={onClose}>
@@ -399,7 +411,8 @@ function OptionsSheet({
 
 export default function ComposeScreen({ route, navigation }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const locale = useLocaleStore((s) => s.locale);
   const timeFormat = useSettingsStore((s) => s.timeFormat);
@@ -1103,8 +1116,24 @@ export default function ComposeScreen({ route, navigation }: Props) {
   const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSaveAtRef = React.useRef(0);
   const allowLeaveRef = React.useRef(false);
+  const ownerAccountIdRef = React.useRef(useAuthStore.getState().activeAccountId);
+  const [composeId] = React.useState(generateUUID);
+  const closedWithKeptDraftRef = React.useRef(false);
+  React.useEffect(() => {
+    composerOpened(composeId);
+    return () => {
+      composerClosed(composeId);
+      const accountId = ownerAccountIdRef.current;
+      if (!accountId) return;
+      if (allowLeaveRef.current && !closedWithKeptDraftRef.current) {
+        void forgetRescuedDraft(accountId, composeId).catch(error => console.warn('[compose] recovery cleanup failed', error));
+      } else {
+        void useOutboxStore.getState().flush();
+      }
+    };
+  }, [composeId]);
   const sendingRef = React.useRef(false);
-  const [draftStatus, setDraftStatus] = React.useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [draftStatus, setDraftStatus] = React.useState<'idle' | 'saving' | 'saved' | 'local' | 'failed'>('idle');
   const [savingDraft, setSavingDraft] = React.useState(false);
 
   const [, bumpBaseline] = React.useReducer((n: number) => n + 1, 0);
@@ -1334,7 +1363,17 @@ export default function ComposeScreen({ route, navigation }: Props) {
     setDraftStatus('saving');
     try {
       const outgoing = buildOutgoing(identity, html, { forDraft: true });
-      const saved = await saveDraftVersion(outgoing, draftsMailbox.id, draftIdRef.current ?? undefined);
+      const accountId = ownerAccountIdRef.current;
+      if (!accountId) throw new AuthenticationError('The draft account is no longer available');
+      const saved = await saveDraftWithRecovery(accountId, {
+        id: composeId, savedAt: Date.now(), outgoing, draftsMailboxId: draftsMailbox.id,
+        previousDraftId: draftIdRef.current ?? undefined,
+      }, async () => {
+        if (useAuthStore.getState().activeAccountId !== accountId) {
+          throw new AuthenticationError('Return to the original account to save this draft');
+        }
+        return saveDraftVersion(outgoing, draftsMailbox.id, draftIdRef.current ?? undefined);
+      }, () => !allowLeaveRef.current && !!useAccountStore.getState().getAccountById(accountId));
       const id = saved.id;
       draftIdRef.current = id;
       // The previous version and its part blobs are gone: point every
@@ -1347,7 +1386,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
       setDraftStatus('saved');
       return id;
     } catch (err) {
-      setDraftStatus('failed');
+      setDraftStatus(err instanceof DraftKeptOnDeviceError ? 'local' : 'failed');
       throw err;
     }
   };
@@ -1363,9 +1402,10 @@ export default function ComposeScreen({ route, navigation }: Props) {
       return saveDraftOnce(opts);
     })();
     inflightSaveRef.current = promise;
-    void promise.finally(() => {
+    const clearInFlight = () => {
       if (inflightSaveRef.current === promise) inflightSaveRef.current = null;
-    });
+    };
+    void promise.then(clearInFlight, clearInFlight);
     return promise;
   };
   const saveDraftRef = React.useRef(saveDraft);
@@ -1386,7 +1426,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
       if (sendingRef.current || !latestRef.current.needsSave) return;
       // Live: the editor posts its content throttled, so read the DOM itself.
       saveDraftRef.current({ live: true }).catch((err) => {
-        console.warn('[compose] autosave failed', err);
+        if (!(err instanceof DraftKeptOnDeviceError)) console.warn('[compose] autosave failed', err);
       });
     }, wait);
     return () => {
@@ -1422,6 +1462,15 @@ export default function ComposeScreen({ route, navigation }: Props) {
       allowLeaveRef.current = true;
       proceed();
     } catch (err) {
+      if (err instanceof DraftKeptOnDeviceError) {
+        closedWithKeptDraftRef.current = true;
+        allowLeaveRef.current = true;
+        toast.info(t('email_composer.saved_on_device', 'Saved on this device'), {
+          message: t('email_composer.saved_on_device_body', 'It will move to Drafts when this account reconnects.'),
+        });
+        proceed();
+        return;
+      }
       // The server refused the draft: keep the text on screen rather than
       // dropping it with nothing but an error (#702).
       Alert.alert(
@@ -2199,11 +2248,22 @@ export default function ComposeScreen({ route, navigation }: Props) {
         });
       } else {
         // Held sends get the undo bar instead (webmail b03a0c1d).
-        toast.success(t('notifications.email_sent', 'Email sent successfully'));
+        if (result.privateDeliveryStatus === 'queued' || result.privateDeliveryStatus === 'retry')
+          toast.info(t('email_composer.delivery_queued', 'Queued for delivery'), { message: t('email_composer.check_scheduled_result', 'Check Scheduled for the delivery result.') });
+        else toast.success(t('notifications.email_sent', 'Email sent successfully'));
       }
       allowLeaveRef.current = true;
       navigation.goBack();
     } catch (e) {
+      if (e instanceof PrivateDeliveryOutcomeError) {
+        Alert.alert(e.uncertain
+          ? t('email_composer.delivery_uncertain', 'Delivery outcome uncertain')
+          : t('email_composer.delivery_attention', 'Delivery needs attention'),
+          e.uncertain
+            ? t('email_composer.delivery_uncertain_body', 'Check Scheduled and Sent before sending again.')
+            : t('email_composer.delivery_failed_body', 'Delivery failed for one or more recipients. Check Scheduled and Sent before sending again.'));
+        return;
+      }
       if (e instanceof RequestTimeoutError) {
         // The request may have reached the server; a blind retry would send
         // the message twice (#702).
@@ -2249,6 +2309,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
   const draftStatusText =
     savingDraft || draftStatus === 'saving' ? t('email_composer.saving', 'Saving...')
     : draftStatus === 'saved' ? t('email_composer.draft_saved', 'Draft saved')
+    : draftStatus === 'local' ? t('email_composer.saved_on_device', 'Saved on this device')
     : draftStatus === 'failed' ? t('email_composer.save_failed', 'Failed to save')
     : '';
 
@@ -2975,7 +3036,7 @@ const SELECTION_START = { start: 0, end: 0 };
 /** Gap between the tablet composer panel and the screen edges. */
 const PANEL_MARGIN = 24;
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
   flex: { flex: 1 },

@@ -12,7 +12,8 @@ import {
 import { endOfWeek, format, startOfWeek, type Locale } from 'date-fns';
 import { displayNow, isDisplayToday } from '../../lib/calendar-timezone';
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import {
   buildEventDayIndex,
@@ -101,7 +102,8 @@ export function AgendaView({
   onCreateAt,
 }: AgendaViewProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const { locale, t } = useCalendarLocale();
   const tp = useLocaleStore((s) => s.t);
   const index = React.useMemo(
@@ -205,15 +207,16 @@ export function AgendaView({
   const deferredEndRef = React.useRef<number | null>(null);
   const endLanded = !!loaded && loaded.end.getTime() >= window.end.getTime();
   const startLanded = !!loaded && loaded.start.getTime() <= window.start.getTime();
+  const hasEvents = sections.some(section => section.data.length > 0);
   const requestEnd = React.useCallback(() => {
-    if (!onExtendEnd) return;
+    if (!onExtendEnd || !hasEvents) return;
     if (isLoading || loadingEdge || !endLanded) {
       deferredEndRef.current = sizeRef.current.content;
       return;
     }
     deferredEndRef.current = null;
     onExtendEnd();
-  }, [onExtendEnd, isLoading, loadingEdge, endLanded]);
+  }, [onExtendEnd, hasEvents, isLoading, loadingEdge, endLanded]);
   const requestStart = React.useCallback(() => {
     if (!onExtendStart || isLoading || loadingEdge || !startLanded) return;
     onExtendStart();
@@ -225,7 +228,7 @@ export function AgendaView({
   // can't be scrolled to its end, up to the limit.
   const requestEndRef = React.useRef(requestEnd);
   requestEndRef.current = requestEnd;
-  const settled = !isLoading && !loadingEdge && endLanded;
+  const settled = hasEvents && !isLoading && !loadingEdge && endLanded;
   React.useEffect(() => {
     if (!settled) return;
     const timer = setTimeout(() => {
@@ -275,7 +278,13 @@ export function AgendaView({
   // The footer is taller while more days load, so the list re-checks its end
   // once they are in, even when they brought no new rows.
   const footer = onExtendEnd ? (
-    loadingEdge === 'end' ? (
+    !hasEvents && !isLoading && !loadingEdge && endLanded ? (
+      <View style={styles.edge}>
+        <Pressable onPress={onExtendEnd} accessibilityRole="button" hitSlop={6} style={styles.edgeButton}>
+          <Text style={styles.edgeButtonText}>{tp('global_search.load_more', 'Load more')}</Text>
+        </Pressable>
+      </View>
+    ) : loadingEdge === 'end' ? (
       <View style={styles.footerLoading}>
         <ActivityIndicator size="small" color={c.textMuted} />
         <Text style={styles.edgeText}>{t('calendar.events.agenda_loading', 'Loading…')}</Text>
@@ -401,11 +410,11 @@ function DateColumn({
 
 const DATE_COL_WIDTH = 52;
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   monthTitle: {
     ...typography.h2,
-    fontWeight: '500',
+    fontWeight: typography.h2.fontFamily ? typography.h2.fontWeight : '500',
     color: c.text,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.xxl,

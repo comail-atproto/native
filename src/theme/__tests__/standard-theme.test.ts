@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { DARK_COLORS, LIGHT_COLORS } from '../tokens';
+import { DARK_COLORS, LIGHT_COLORS, typography } from '../tokens';
 
 // The standard theme's roles from branding/APP.md ("Tokens used here"),
 // which follow the webmail's app/globals.css.
 describe('standard theme tokens match the webmail', () => {
+  it('uses system typography so Comail fonts do not override other themes', () => {
+    for (const style of Object.values(typography)) expect(style).not.toHaveProperty('fontFamily');
+    expect(typography.h1.fontWeight).toBe('700');
+  });
   it('light', () => {
     expect(LIGHT_COLORS.background).toBe('#ffffff');
     expect(LIGHT_COLORS.text).toBe('#0f172a');

@@ -1,7 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Mail } from '../components/icons';
+import { jmapClient } from '../api/jmap-client';
+import ComailServiceAccess from '../components/ComailServiceAccess';
 
 import EmailListScreen from './EmailListScreen';
 import EmailThreadScreen from './EmailThreadScreen';
@@ -16,7 +18,8 @@ import { prefetchMessage } from '../lib/email-detail-cache';
 import { collapseThreads, rowKeyOf } from '../lib/thread-utils';
 import { listPaneWidth, useLayout } from '../lib/use-layout';
 import { useColors } from '../theme/colors';
-import { spacing, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, type Typography, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 
 type ThreadParams = RootStackParamList['EmailThread'];
 type RootNav = NativeStackNavigationProp<RootStackParamList, 'MainTabs'>;
@@ -56,11 +59,28 @@ function visibleRows(): Email[] {
  */
 export default function MailTab({ navigation }: { navigation: RootNav }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const layout = useLayout();
   const { width } = useWindowDimensions();
   const [open, setOpen] = React.useState<OpenMessage | null>(null);
+  const activeAccountId = useEmailStore((s) => s.activeAccountId);
+  const checkedPrivateSends = React.useRef(new Set<string>());
+  React.useEffect(() => {
+    if (!jmapClient.isPDSMail) return;
+    const accountId = jmapClient.accountId;
+    if (checkedPrivateSends.current.has(accountId)) return;
+    checkedPrivateSends.current.add(accountId);
+    let active = true;
+    void jmapClient.unsubmittedPrivateMail().then(emails => {
+      if (active && emails.length) Alert.alert('Some Sent copies were not submitted',
+        `${emails.length} message${emails.length === 1 ? '' : 's'} has no delivery record. Check Sent before sending again.`);
+    }).catch(() => {
+      if (active) Alert.alert('Delivery status could not be checked', 'Check Sent before trying an earlier message again.');
+    });
+    return () => { active = false; };
+  }, [activeAccountId]);
   // The pager in the pane can move to another message; the list follows it.
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
 
@@ -132,12 +152,20 @@ export default function MailTab({ navigation }: { navigation: RootNav }) {
   }, []);
 
   const list = (
-    <EmailListScreen
-      onComposePress={() => navigation.navigate('Compose')}
-      onEmailPress={openEmail}
-      activeRowKey={layout.isSplit ? activeKey : null}
-      sidebarDocked={layout.hasSidebar}
-    />
+    <View style={{ flex: 1 }}>
+      {jmapClient.privateMailReauthorizationRequired && (
+        <View style={styles.reconnectBanner}>
+          <Text style={styles.reconnectText}>Reconnect this mailbox to enable sending. Your saved mail is still available.</Text>
+          <ComailServiceAccess service="mail" label="Reconnect mailbox" />
+        </View>
+      )}
+      <EmailListScreen
+        onComposePress={() => navigation.navigate('Compose')}
+        onEmailPress={openEmail}
+        activeRowKey={layout.isSplit ? activeKey : null}
+        sidebarDocked={layout.hasSidebar}
+      />
+    </View>
   );
   if (!layout.isSplit) return list;
 
@@ -170,9 +198,11 @@ export default function MailTab({ navigation }: { navigation: RootNav }) {
 
 function noop() {}
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     row: { flex: 1, flexDirection: 'row', backgroundColor: c.background },
+    reconnectBanner: { padding: spacing.sm, gap: spacing.xs, backgroundColor: c.warningBg },
+    reconnectText: { ...typography.body, color: c.text },
     listPane: { borderRightWidth: 1, borderRightColor: c.border },
     detailPane: { flex: 1 },
     empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.xl },

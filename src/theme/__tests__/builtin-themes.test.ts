@@ -70,6 +70,6 @@ describe('built-in themes', () => {
   it('falls back to the Comail default for an unknown or cleared theme id', () => {
     expect(getBuiltinTheme('builtin-flat-fields')).toBeNull();
     expect(resolvePalette('dark', 'builtin-flat-fields').background).toBe('#1c1f24');
-    expect(resolvePalette('light', null).background).toBe('#dfe0c0');
+    expect(resolvePalette('light', null).background).toBe('#f5f5e0');
   });
 });

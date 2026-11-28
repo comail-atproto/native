@@ -375,7 +375,15 @@ export function startCalendarNotificationSync(options?: { askPermission?: boolea
     const sameWindow =
       state.loadedRange?.after === prev.loadedRange?.after &&
       state.loadedRange?.before === prev.loadedRange?.before;
-    if (state.tasks !== prev.tasks || (state.events !== prev.events && sameWindow)) {
+    if (state.tasks !== prev.tasks) {
+      scheduleSoon();
+      return;
+    }
+    if (state.events === prev.events || !sameWindow) return;
+    // Atmosphere events have no local alerts; showing them needs no provider reread.
+    const privateEvents = state.events.filter(event => event.source !== 'atproto-public');
+    const previousPrivate = prev.events.filter(event => event.source !== 'atproto-public');
+    if (privateEvents.length !== previousPrivate.length || privateEvents.some((event, index) => event !== previousPrivate[index])) {
       scheduleSoon();
     }
   });

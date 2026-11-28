@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo } from 'react';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, type ColorSchemeName } from 'react-native';
 import { useSettingsStore } from '../stores/settings-store';
 import { LIGHT_COLORS, DARK_COLORS, type ThemePalette } from './tokens';
 import { getAppTheme } from './comail-themes';
@@ -38,7 +38,7 @@ export function resolvePalette(scheme: 'light' | 'dark', themeId: string | null)
 
 export function resolveThemeScheme(
   preference: 'light' | 'dark' | 'system',
-  systemScheme: 'light' | 'dark' | null | undefined,
+  systemScheme: ColorSchemeName | undefined,
   themeId: string | null,
 ): 'light' | 'dark' {
   return getAppTheme(themeId).colorScheme

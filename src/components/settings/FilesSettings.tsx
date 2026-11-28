@@ -4,7 +4,8 @@ import {
   Folder, FileText, FileCode, FileAudio, File, Image as ImageIcon,
 } from '../icons';
 import { SettingsSection, SettingItem, RadioGroup, ToggleSwitch } from './settings-section';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import {
   useSettingsStore,
@@ -67,7 +68,8 @@ function getIcon(c: ThemePalette, file: SampleFile, colored: boolean, sz: number
 
 function FilesPreview({ prefs }: { prefs: FilesPrefs }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const files = SAMPLE.filter((f) => {
     if (!prefs.showHiddenFiles && f.hidden) return false;
@@ -122,7 +124,8 @@ function FilesPreview({ prefs }: { prefs: FilesPrefs }) {
 
 export function FilesSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const hydrated = useSettingsStore((s) => s.hydrated);
   const hydrate = useSettingsStore((s) => s.hydrate);
   const set = useSettingsStore((s) => s.updateSetting);
@@ -245,7 +248,7 @@ export function FilesSettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { gap: spacing.xxxl },
   previewLabel: { ...typography.bodyMedium, color: c.text, marginBottom: spacing.sm },

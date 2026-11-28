@@ -38,7 +38,8 @@ import {
 } from '../icons';
 import { format, type Locale } from 'date-fns';
 import type { Calendar, CalendarEvent } from '../../api/types';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import {
   eventTimeRange,
@@ -51,6 +52,7 @@ import {
 import { alertsToReminders, formatReminder } from '../../lib/calendar-alerts';
 import {
   getParticipantList,
+  getAtmoAttendanceLabel,
   getUserParticipantId,
   isOrganizer,
 } from '../../lib/calendar-participants';
@@ -138,7 +140,8 @@ export function EventDetailSheet({
   const c = useColors();
   const { locale, t } = useCalendarLocale();
   const [rsvpBusy, setRsvpBusy] = React.useState(false);
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   // Bare addresses (the organizer above all — Stalwart drops its display
   // name) render with the contact card's name instead of the raw email.
   const resolveContactName = useContactNameResolver();
@@ -215,10 +218,12 @@ export function EventDetailSheet({
     isSubscriptionCalendar: isSubscriptionCalendar ?? (() => false),
   });
   const canEdit = editability === 'editable';
+  const canDuplicate = !!onDuplicate && event.source !== 'atproto-public';
   const canRsvp = Boolean(
     onRsvp && myParticipantId && !userIsOrganizer && editability !== 'read-only',
   );
   const myStatus = myParticipantId ? event.participants?.[myParticipantId]?.participationStatus : undefined;
+  const atmoAttendance = getAtmoAttendanceLabel(event, t);
 
   const openLocation = () => {
     if (!location) return;
@@ -292,6 +297,12 @@ export function EventDetailSheet({
             showsVerticalScrollIndicator={false}
           >
             <DetailRow icon={<Clock size={16} color={c.textMuted} />} text={range} />
+            {atmoAttendance ? (
+              <DetailRow icon={<Users size={16} color={c.textMuted} />} text={`${t('calendar.atmosphere.your_status', 'Your status')}: ${atmoAttendance}`} />
+            ) : null}
+            {event.source === 'atproto-public' && event.links?.atmo?.href ? (
+              <DetailRow icon={<Link2 size={16} color={c.textMuted} />} text={event.links.atmo.href} linkify />
+            ) : null}
             {location ? (
               <View style={styles.detailRow}>
                 <View style={styles.detailIcon}>
@@ -419,7 +430,7 @@ export function EventDetailSheet({
             )}
           </ScrollView>
 
-          {(canEdit || onDuplicate || onExport || (onCopyLink && videoUri)) && (
+          {(canEdit || canDuplicate || onExport || (onCopyLink && videoUri)) && (
             <View style={styles.actions}>
               {onEdit && canEdit && (
                 <ActionButton
@@ -428,11 +439,11 @@ export function EventDetailSheet({
                   onPress={() => onEdit(event)}
                 />
               )}
-              {onDuplicate && (
+              {canDuplicate && (
                 <ActionButton
                   icon={<Copy size={18} color={c.text} />}
                   label={t('calendar.events.duplicate', 'Duplicate')}
-                  onPress={() => onDuplicate(event)}
+                  onPress={() => onDuplicate?.(event)}
                 />
               )}
               {onExport && (
@@ -485,7 +496,8 @@ function DetailRow({
   linkify?: boolean;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const segments = React.useMemo(() => (linkify ? splitTextLinks(text) : null), [linkify, text]);
   return (
     <View style={styles.detailRow}>
@@ -521,7 +533,8 @@ function ActionButton({
   destructive?: boolean;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Pressable
       onPress={onPress}
@@ -554,7 +567,8 @@ function RsvpButton({
   onPress: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Pressable
       onPress={onPress}
@@ -599,10 +613,10 @@ function statusLabel(status: string | undefined, t: TranslateFn): string {
   }
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   overlayPress: { flex: 1 },

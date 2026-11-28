@@ -5,13 +5,14 @@ import {
   Pressable,
   StyleSheet,
   KeyboardAvoidingView,
+  ScrollView,
   Platform,
-  type LayoutChangeEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { ArrowLeft, X } from '../../components/icons';
-import { spacing, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { spacing, type Typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import ComailBackdrop from '../../components/ComailBackdrop';
 import type { Rect } from '../../lib/comail-particles';
@@ -25,12 +26,11 @@ interface LoginShellProps {
   onBack?: () => void;
   /** Renders a close X on the right — add-account mode only. */
   onClose?: () => void;
-  /** Vertically centres the content instead of stacking from the top. */
-  centered?: boolean;
   showFooter?: boolean;
   ambient?: boolean;
   quietRects?: Rect[];
-  onContentLayout?: (event: LayoutChangeEvent) => void;
+  scrollEnabled?: boolean;
+  centerContent?: boolean;
 }
 
 /**
@@ -42,14 +42,15 @@ export default function LoginShell({
   children,
   onBack,
   onClose,
-  centered = false,
   showFooter = false,
   ambient = false,
   quietRects,
-  onContentLayout,
+  scrollEnabled = true,
+  centerContent = false,
 }: LoginShellProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [content, setContent] = React.useState({ x: 0, y: 0 });
   const headerHeight = onBack || onClose ? componentSizes.headerHeight : 0;
@@ -93,11 +94,13 @@ export default function LoginShell({
         )}
       </View>}
 
-      <View style={[styles.content, centered && styles.contentCentered]} onLayout={onContentLayout}>
+      <ScrollView style={styles.flex} keyboardShouldPersistTaps="handled"
+        scrollEnabled={scrollEnabled} bounces={scrollEnabled}
+        contentContainerStyle={[styles.content, centerContent && styles.centeredContent]}>
         <View onLayout={event => { const { x, y } = event.nativeEvent.layout; setContent(previous => previous.x === x && previous.y === y ? previous : { x, y }); }}>
           {children}
         </View>
-      </View>
+      </ScrollView>
 
       {showFooter ? (
         <View style={styles.footer}>
@@ -113,7 +116,7 @@ export default function LoginShell({
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     flex: { flex: 1 },
@@ -127,14 +130,15 @@ function makeStyles(c: ThemePalette) {
     headerButton: { width: componentSizes.buttonLg, height: componentSizes.buttonLg, alignItems: 'center', justifyContent: 'center' },
     // One readable column, centred on a tablet or a phone in landscape.
     content: {
-      flex: 1,
+      flexGrow: 1,
       width: '100%',
       maxWidth: 480 + spacing.lg * 2,
       alignSelf: 'center',
       paddingHorizontal: spacing.lg,
+      paddingTop: spacing.lg,
       paddingBottom: spacing.xxxl,
     },
-    contentCentered: { justifyContent: 'center' },
+    centeredContent: { justifyContent: 'center', paddingVertical: spacing.lg },
     footer: { alignItems: 'center', paddingBottom: spacing.lg, gap: spacing.xs },
     footerText: { ...typography.caption, color: c.textMuted },
   });

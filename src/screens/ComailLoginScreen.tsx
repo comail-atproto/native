@@ -1,30 +1,22 @@
 import React from 'react';
-import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import Button from '../components/Button';
+import SenderAvatar from '../components/SenderAvatar';
+import { useAccountStore } from '../stores/account-store';
 import ComailArtwork from '../components/ComailArtwork';
-import { useArtworkMotion } from '../theme/dynamic';
 import type { Rect } from '../lib/comail-particles';
 import Input from '../components/Input';
 import LoginShell from './login/LoginShell';
 import { StatusBar } from 'expo-status-bar';
-import { ColorThemeContext, useColors } from '../theme/colors';
-import { SPOOKY_THEME_ID } from '../theme/comail-themes';
-import { typography } from '../theme/tokens';
-import { loginToComail } from '../lib/comail-login';
+import { useColors, useResolvedTheme } from '../theme/colors';
+import type { Typography } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
+import { loginToComail, prepareComailLogin } from '../lib/comail-login';
 import { searchHandleSuggestions, type HandleSuggestion } from '../lib/handle-typeahead';
 import { HandoffCancelledError } from '../lib/oauth';
 import { useAuthStore } from '../stores/auth-store';
 
-export default function ComailLoginScreen(props: React.ComponentProps<typeof LoginContent>) {
-  return (
-    <ColorThemeContext.Provider value={SPOOKY_THEME_ID}>
-      <StatusBar style="light" />
-      <LoginContent {...props} />
-    </ColorThemeContext.Provider>
-  );
-}
-
-function LoginContent({
+export default function ComailLoginScreen({
   onLogin,
   isAddMode = false,
   onCancel,
@@ -33,23 +25,26 @@ function LoginContent({
   isAddMode?: boolean;
   onCancel?: () => void;
 }) {
+  React.useEffect(() => { void prepareComailLogin().catch(() => undefined); }, []);
   const colors = useColors();
-  const [available, setAvailable] = React.useState({ width: 390, height: 700 });
-  const compact = available.height < 540 || available.width < 360;
-  const short = available.height < 320;
+  const scheme = useResolvedTheme();
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(typography), [typography]);
+  // A keyboard can reduce window height; it must not switch the form layout.
+  const { width } = useWindowDimensions();
+  const compact = width < 360;
   const [regions, setRegions] = React.useState<Record<string, Rect>>({});
   const rememberRegion = (name: string) => (event: LayoutChangeEvent) => {
     const rect = event.nativeEvent.layout;
     setRegions(previous => ({ ...previous, [name]: rect }));
   };
   const quietRects = React.useMemo(() => [
-    ...(short ? [] : compact ? ['title'] : ['title', 'subtitle']).flatMap(name => regions[name]
+    ...(compact ? ['title'] : ['title', 'subtitle']).flatMap(name => regions[name]
       ? [{ ...regions[name], x: regions[name].x + (regions.brand?.x ?? 0), y: regions[name].y + (regions.brand?.y ?? 0) }]
       : []),
     ...(regions.form ? [regions.form] : []),
     ...(!compact && regions.hint ? [regions.hint] : []),
-  ].map(rect => ({ ...rect, x: rect.x + (regions.content?.x ?? 0), y: rect.y + (regions.content?.y ?? 0) })), [regions, compact, short]);
-  const animate = useArtworkMotion();
+  ].map(rect => ({ ...rect, x: rect.x + (regions.content?.x ?? 0), y: rect.y + (regions.content?.y ?? 0) })), [regions, compact]);
   const [handle, setHandle] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const submitting = React.useRef(false);
@@ -57,6 +52,31 @@ function LoginContent({
   const [focused, setFocused] = React.useState(false);
   const [suggestions, setSuggestions] = React.useState<HandleSuggestion[]>([]);
   const [searching, setSearching] = React.useState(false);
+  const recentProfiles = useAccountStore(state => state.recentComailProfiles);
+  const forgetProfile = useAccountStore(state => state.forgetComailProfile);
+  const selectProfile = (profile: HandleSuggestion) => {
+    setHandle(profile.handle);
+    setError(undefined);
+    setFocused(false);
+    setSuggestions([]);
+    Keyboard.dismiss();
+  };
+  const profileRow = (profile: HandleSuggestion, saved = false) => (
+    <View key={profile.did + profile.handle} style={[styles.profileRow, { backgroundColor: colors.background }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Use ${profile.handle.startsWith('did:') ? '' : '@'}${profile.handle}${profile.displayName ? `, ${profile.displayName}` : ''}`}
+        style={({ pressed }) => [styles.suggestion, { backgroundColor: pressed ? colors.border : colors.background }]}
+        onPress={() => selectProfile(profile)}>
+        <SenderAvatar name={profile.displayName || profile.handle} photoUri={profile.avatar} size={36} />
+        <View style={styles.profileText}>
+          <Text numberOfLines={1} style={[styles.actorName, { color: colors.text }]}>{profile.displayName || profile.handle}</Text>
+          <Text numberOfLines={1} style={[typography.body, { color: colors.textSecondary }]}>{profile.handle.startsWith('did:') ? '' : '@'}{profile.handle}</Text>
+        </View>
+      </Pressable>
+      {saved && <Pressable accessibilityRole="button" accessibilityLabel={`Forget ${profile.handle}`} onPress={() => forgetProfile(profile.did)} hitSlop={8} style={styles.forgetProfile}>
+        <Text style={[typography.caption, { color: colors.textMuted }]}>Forget</Text>
+      </Pressable>}
+    </View>
+  );
 
   React.useEffect(() => {
     setSuggestions([]);
@@ -77,7 +97,7 @@ function LoginContent({
     };
   }, [handle, focused, busy]);
 
-  const signIn = async () => {
+  const signIn = async (identity = handle) => {
     if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
@@ -85,7 +105,7 @@ function LoginContent({
     Keyboard.dismiss();
     setError(undefined);
     try {
-      const result = await loginToComail(handle, isAddMode);
+      const result = await loginToComail(identity, isAddMode);
       await useAuthStore
         .getState()
         .login(result.serverUrl, result.username, result.password, {
@@ -104,20 +124,17 @@ function LoginContent({
 
   return (
     <LoginShell
-      showFooter centered ambient quietRects={quietRects}
-      onContentLayout={event => {
-        const { width, height } = event.nativeEvent.layout;
-        setAvailable(previous => previous.width === width && previous.height === height ? previous : { width, height });
-      }}
+      showFooter ambient quietRects={quietRects} scrollEnabled={false} centerContent
       onClose={isAddMode && !busy ? onCancel : undefined}
     >
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <View style={[styles.content, compact && styles.compactContent]} onLayout={rememberRegion('content')}>
-        {!short && <View style={[styles.brand, compact && styles.compactBrand]} onLayout={rememberRegion('brand')}>
+        <View style={[styles.brand, compact && styles.compactBrand]} onLayout={rememberRegion('brand')}>
           <View style={styles.brandRow}>
             <View>
-              <ComailArtwork kind="wordmark-spooky" animate={animate} style={styles.wordmark} accessibilityLabel="comail" />
+              <ComailArtwork kind={scheme === 'dark' ? 'wordmark-dark' : 'wordmark-light'} animate={false} style={styles.wordmark} accessibilityLabel="comail" />
             </View>
-            <ComailArtwork kind="spooky" animate={animate} style={[styles.logo, compact && styles.compactLogo]} />
+            <ComailArtwork kind="cammie" animate={false} style={[styles.logo, compact && styles.compactLogo]} />
           </View>
           <Text onLayout={rememberRegion('title')} style={[styles.title, { color: colors.text }]}>
             {isAddMode ? 'Add an account' : 'Sign in'}
@@ -125,11 +142,10 @@ function LoginContent({
           {!compact && <Text onLayout={rememberRegion('subtitle')} style={[styles.subtitle, { color: colors.textSecondary }]}>
             Continue with your Atmosphere account.
           </Text>}
-        </View>}
+        </View>
         <View onLayout={rememberRegion('form')} style={[styles.form, compact && styles.compactForm]}>
-          <View>
+          <View style={styles.handle}>
             <Input
-              label="Your handle (optional)"
               accessibilityLabel="Your atproto handle"
               accessibilityHint="Type for account suggestions, or leave blank to use web sign-in."
               placeholder="you.bsky.social"
@@ -148,32 +164,17 @@ function LoginContent({
               returnKeyType="go"
               style={styles.input}
               rightIcon={searching ? <ActivityIndicator color={colors.textMuted} accessibilityLabel="Finding accounts" /> : undefined}
-              onSubmitEditing={() => void signIn()}
+              onSubmitEditing={event => void signIn(event.nativeEvent.text)}
             />
             {suggestions.length > 0 && focused && !busy ? (
               <View style={[styles.suggestions, { borderColor: colors.border }]} accessibilityLabel="Account suggestions">
-                {suggestions.slice(0, compact ? 1 : 4).map((actor) => (
-                  <Pressable
-                    key={actor.did + actor.handle}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Use @${actor.handle}${actor.displayName ? `, ${actor.displayName}` : ''}`}
-                    style={({ pressed }) => [styles.suggestion, { backgroundColor: pressed ? colors.border : colors.background }]}
-                    onPress={() => {
-                      setHandle(actor.handle);
-                      setFocused(false);
-                      setSuggestions([]);
-                      Keyboard.dismiss();
-                    }}
-                  >
-                    <Text numberOfLines={1} style={[styles.actorName, { color: colors.text }]}>
-                      {actor.displayName || actor.handle}
-                    </Text>
-                    <Text numberOfLines={1} style={[typography.body, { color: colors.textSecondary }]}>@{actor.handle}</Text>
-                  </Pressable>
-                ))}
+                {suggestions.slice(0, compact ? 1 : 4).map(actor => profileRow(actor))}
               </View>
             ) : null}
           </View>
+          {!focused && !busy && recentProfiles.length > 0 && <View accessibilityLabel="Remembered accounts" style={[styles.rememberedProfiles, { borderColor: colors.border }]}>
+            {recentProfiles.slice(0, compact ? 1 : 2).map(profile => profileRow(profile, true))}
+          </View>}
           <Button size="lg" loading={busy} disabled={busy} onPress={() => void signIn()}>
             {busy ? 'Connecting…' : 'Continue'}
           </Button>
@@ -189,23 +190,30 @@ function LoginContent({
   );
 }
 
-const styles = StyleSheet.create({
-  content: { width: '100%', maxWidth: 420, alignSelf: 'center', gap: 24, paddingVertical: 20 },
+function makeStyles(typography: Typography) {
+  return StyleSheet.create({
+  content: { width: '100%', maxWidth: 360, alignSelf: 'center', gap: 12, paddingVertical: 20 },
   compactContent: { gap: 12, paddingVertical: 8 },
   compactBrand: { gap: 8, marginBottom: 0 },
   compactLogo: { width: 64, height: 64 },
   compactForm: { gap: 12 },
-  brand: { gap: 16, marginBottom: 4 },
-  brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
+  brand: { gap: 8 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24, flexWrap: 'wrap' },
   wordmark: { width: 144, height: 46 },
-  logo: { width: 168, height: 176 },
-  title: { ...typography.h1 },
-  subtitle: { ...typography.base, lineHeight: 23 },
-  form: { gap: 20 },
+  logo: { width: 96, height: 100 },
+  title: { ...typography.h1, textAlign: 'center' },
+  subtitle: { ...typography.base, lineHeight: 23, textAlign: 'center' },
+  form: { gap: 16 },
   input: { fontSize: 17, minHeight: 48 },
-  suggestions: { borderWidth: 1, borderRadius: 8, marginTop: 8, overflow: 'hidden' },
-  suggestion: { minHeight: 54, paddingHorizontal: 12, paddingVertical: 8, gap: 2 },
+  handle: { zIndex: 1 },
+  suggestions: { position: 'absolute', top: '100%', left: 0, right: 0, borderWidth: 1, borderRadius: 8, marginTop: 8, overflow: 'hidden' },
+  profileRow: { flexDirection: 'row', alignItems: 'center' },
+  profileText: { flex: 1, minWidth: 0, gap: 2 },
+  suggestion: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 58, paddingHorizontal: 12, paddingVertical: 8, gap: 10 },
+  rememberedProfiles: { borderWidth: 1, borderRadius: 8, overflow: 'hidden' },
+  forgetProfile: { padding: 12 },
   actorName: { ...typography.bodyMedium, fontSize: 15 },
   error: { ...typography.body },
-  hint: { ...typography.body },
-});
+  hint: { ...typography.caption, textAlign: 'center' },
+  });
+}

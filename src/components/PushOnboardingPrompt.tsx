@@ -4,9 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFloatingCardFrame } from '../lib/use-layout';
 import { BellRing, X } from './icons';
 import Button from './Button';
-import { spacing, radius, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../theme/tokens';
 import { useColors } from '../theme/colors';
-import { useAnimDuration } from '../theme/dynamic';
+import { useAnimDuration, useTypography } from '../theme/dynamic';
 import { useAuthStore } from '../stores/auth-store';
 import { useLocaleStore } from '../stores/locale-store';
 import { useSettingsStore } from '../stores/settings-store';
@@ -38,7 +38,8 @@ const PROMPT_DELAY_MS = 1500;
  */
 export function PushOnboardingPrompt(): React.ReactElement | null {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const client = useAuthStore((s) => s.client);
@@ -162,7 +163,7 @@ export function PushOnboardingPrompt(): React.ReactElement | null {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     wrap: {
       position: 'absolute',

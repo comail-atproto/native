@@ -60,6 +60,21 @@ beforeEach(() => {
 });
 
 describe('calendar-store extendRange (#759)', () => {
+  it('does not merge an old account extension into the new account at the same dates', async () => {
+    const range = { after: SEP, before: OCT };
+    useCalendarStore.setState({ loadedRange: range });
+    let finish!: (ids: string[]) => void;
+    mockQueryEvents.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = useCalendarStore.getState().extendRange(SEP, NOV);
+    await vi.waitFor(() => expect(mockQueryEvents).toHaveBeenCalled());
+    useCalendarStore.getState().reset();
+    useCalendarStore.setState({ loadedRange: range, events: [event('new-account', '2026-09-10T10:00:00') as never] });
+    finish([]);
+    await pending;
+    expect(useCalendarStore.getState().loadedRange).toEqual(range);
+    expect(useCalendarStore.getState().events.map(e => e.id)).toEqual(['new-account']);
+  });
+
   it('loads the whole range when nothing is loaded yet', async () => {
     mockQueryEvents.mockResolvedValue([]);
     await useCalendarStore.getState().extendRange(SEP, OCT);
@@ -116,6 +131,16 @@ describe('calendar-store extendRange (#759)', () => {
   it('does not fetch a range that is already loaded', async () => {
     useCalendarStore.setState({ loadedRange: { after: SEP, before: NOV } });
     await useCalendarStore.getState().extendRange(OCT, NOV);
+    expect(mockQueryEvents).not.toHaveBeenCalled();
+  });
+
+  it('does not extend a cached window when the calendar list failed to load', async () => {
+    const loadedRange = { after: SEP, before: OCT };
+    useCalendarStore.setState({ calendars: [], loadedRange });
+    vi.mocked(calendarApi.getCalendars).mockRejectedValueOnce(new Error('Calendar is starting'));
+    await useCalendarStore.getState().extendRange(SEP, NOV);
+    expect(useCalendarStore.getState().loadedRange).toEqual(loadedRange);
+    expect(useCalendarStore.getState().error).toBe('Calendar is starting');
     expect(mockQueryEvents).not.toHaveBeenCalled();
   });
 

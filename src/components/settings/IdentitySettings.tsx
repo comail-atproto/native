@@ -13,7 +13,8 @@ import {
 import { Plus, Star, Trash2, X } from '../icons';
 import { SettingsSection } from './settings-section';
 import Button from '../Button';
-import { typography, spacing, radius, type ThemePalette } from '../../theme/tokens';
+import { type Typography, spacing, radius, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useSettingsStore } from '../../stores/settings-store';
 import {
@@ -98,7 +99,8 @@ export function IdentitySettings() {
   // Centred on a wide window, clear of side insets in landscape.
   const sheetInsets = useSheetInsets();
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const identities = useSettingsStore((s) => s.identities);
   const t = useLocaleStore((s) => s.t);
   const loading = useSettingsStore((s) => s.loading);
@@ -403,7 +405,7 @@ export function IdentitySettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     headerRow: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

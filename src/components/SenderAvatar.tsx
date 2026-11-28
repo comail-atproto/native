@@ -16,6 +16,7 @@ interface SenderAvatarProps {
   name?: string | null;
   email?: string | null;
   size?: number;
+  photoUri?: string;
   style?: StyleProp<ViewStyle>;
   /**
    * Never show an image (contact photo or favicon) — initials only. The list
@@ -28,11 +29,12 @@ interface SenderAvatarProps {
 // Mirrors the webmail `Avatar` priority for the subset available on native:
 // address-book photo → company favicon (if sender domain is non-personal and
 // `senderFavicons` is on) → initials over HSL-hashed color.
-export default function SenderAvatar({ name, email, size = 40, style, disableImages }: SenderAvatarProps) {
+export default function SenderAvatar({ name, email, size = 40, style, disableImages, photoUri }: SenderAvatarProps) {
   const senderFavicons = useSettingsStore((s) => s.senderFavicons) && !disableImages;
   // Selects a string, so only avatars whose photo changed re-render when the
   // contacts change; the index behind it is built once per contacts array.
-  const contactPhoto = useContactsStore((s) => getContactPhotoForEmail(s.contacts, email));
+  const addressBookPhoto = useContactsStore((s) => getContactPhotoForEmail(s.contacts, email));
+  const contactPhoto = photoUri || addressBookPhoto;
   const [imgError, setImgError] = React.useState(false);
   const [photoError, setPhotoError] = React.useState(false);
 

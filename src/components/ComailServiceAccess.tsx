@@ -7,9 +7,10 @@ import { HandoffCancelledError } from '../lib/oauth';
 import { useAuthStore } from '../stores/auth-store';
 import { useLocaleStore } from '../stores/locale-store';
 
-export default function ComailServiceAccess({ service, onAuthorized }: {
+export default function ComailServiceAccess({ service, onAuthorized, label }: {
   service: ComailService;
-  onAuthorized: () => Promise<void>;
+  onAuthorized?: () => Promise<void>;
+  label?: string;
 }) {
   const [busy, setBusy] = React.useState(false);
   const t = useLocaleStore((s) => s.t);
@@ -27,7 +28,7 @@ export default function ComailServiceAccess({ service, onAuthorized }: {
           addAccount: true, comail: result.comail,
         });
       });
-      if (activeAccount.current === accountId) await onAuthorized();
+      if (activeAccount.current === accountId) await onAuthorized?.();
     } catch (cause) {
       if (cause instanceof HandoffCancelledError || activeAccount.current !== accountId) return;
       Alert.alert(t('common.error', 'Error'),
@@ -39,10 +40,10 @@ export default function ComailServiceAccess({ service, onAuthorized }: {
 
   if (!jmapClient.comailAccount) return null;
   return (
-    <Button variant="outline" disabled={busy} onPress={() => void connect()}>
+    <Button variant="outline" loading={busy} disabled={busy} onPress={() => void connect()}>
       {busy
         ? t('calendar.authorization.checking', 'Connecting…')
-        : t('calendar.authorization.check', 'Login with Atmosphere')}
+        : label ?? t('common.retry', 'Retry')}
     </Button>
   );
 }

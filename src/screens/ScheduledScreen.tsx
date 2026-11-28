@@ -23,7 +23,8 @@ import { useSendUndoStore } from '../stores/send-undo-store';
 import { ownMailboxes } from '../lib/mailbox-tree';
 import { draftContextFromEmail } from '../lib/draft-context';
 import { formatQuoteDate } from '../lib/quote-header';
-import { spacing, typography, componentSizes, radius, type ThemePalette } from '../theme/tokens';
+import { spacing, type Typography, componentSizes, radius, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 import { MODAL_ORIENTATIONS } from '../lib/modal-orientations';
 
@@ -31,7 +32,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Scheduled'>;
 
 export default function ScheduledScreen({ navigation }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const insets = useSafeAreaInsets();
   const locale = useLocaleStore((s) => s.locale);
@@ -98,7 +100,11 @@ export default function ScheduledScreen({ navigation }: Props) {
   const onCancel = (item: ScheduledEmail) => {
     Alert.alert(
       t('email_list.cancel_scheduled_send', 'Cancel send'),
-      t('scheduled.cancel_body', 'The message will not be delivered. A copy stays in your Sent folder.'),
+      item.messageUnavailable
+        ? t('scheduled.missing_message_cancel_body', 'The saved Sent message is unavailable. Cancel stops recipients still waiting.')
+        : item.recipientOutcomes?.some(recipient => ['accepted', 'ambiguous'].includes(recipient.status))
+        ? t('scheduled.partial_cancel_body', 'Cancel stops only recipients still waiting. Others may have received the message. A copy stays in Sent.')
+        : t('scheduled.cancel_body', 'The message will not be delivered. A copy stays in your Sent folder.'),
       [
         { text: t('scheduled.keep_scheduled', 'Keep scheduled'), style: 'cancel' },
         {
@@ -160,6 +166,16 @@ export default function ScheduledScreen({ navigation }: Props) {
   // Cancel the submission, move the message back into Drafts and open it in
   // the composer (webmail cancelScheduledEmailForEdit).
   const onEdit = (item: ScheduledEmail) => {
+    if (item.messageUnavailable) {
+      Alert.alert(t('scheduled.message_unavailable', 'Message unavailable'),
+        t('scheduled.message_unavailable_cancel', 'The saved Sent message is missing. You can still cancel the pending delivery.'));
+      return;
+    }
+    if (jmapClient.isPDSMail && item.recipientOutcomes?.some(recipient => ['accepted', 'ambiguous'].includes(recipient.status))) {
+      Alert.alert(t('scheduled.partial_delivery_title', 'Some recipients may have received this message'),
+        t('scheduled.partial_delivery_body', 'Cancel the remaining delivery first. Keep the Sent copy for your records.'));
+      return;
+    }
     void runAction(item, async () => {
       await cancelScheduledSend(item.emailSubmissionId, item.accountId);
       if (useSendUndoStore.getState().pending?.emailSubmissionId === item.emailSubmissionId) {
@@ -246,7 +262,9 @@ export default function ScheduledScreen({ navigation }: Props) {
         <View style={styles.rowMain}>
           <View style={styles.sendAtRow}>
             <Clock size={13} color={c.primary} />
-            <Text style={styles.sendAt}>{formatWhen(item.sendAt)}</Text>
+            <Text style={styles.sendAt}>{item.deliveryUncertain
+              ? t('scheduled.delivery_uncertain', 'Delivery outcome uncertain')
+              : item.immediatePending ? t('scheduled.waiting_for_delivery', 'Waiting for delivery') : formatWhen(item.sendAt)}</Text>
           </View>
           <Text style={styles.subject} numberOfLines={1}>
             {item.subject || t('email_composer.no_subject', '(No Subject)')}
@@ -254,6 +272,11 @@ export default function ScheduledScreen({ navigation }: Props) {
           <Text style={styles.recipient} numberOfLines={1}>
             {t('email_composer.to', 'To')}: {recipientLabel(item)}
           </Text>
+          {item.recipientOutcomes?.some(recipient => ['accepted', 'ambiguous', 'rejected', 'failed'].includes(recipient.status)) ? (
+            <Text style={styles.recipient} numberOfLines={2}>
+              {item.recipientOutcomes.map(recipient => `${recipient.address}: ${recipient.status}`).join(', ')}
+            </Text>
+          ) : null}
           {item.preview ? (
             <Text style={styles.preview} numberOfLines={1}>{item.preview}</Text>
           ) : null}
@@ -270,9 +293,12 @@ export default function ScheduledScreen({ navigation }: Props) {
   };
 
   const actionRows = actionsFor ? [
-    { label: t('email_viewer.send_now', 'Send now'), onPress: () => onSendNow(actionsFor) },
-    { label: t('email_list.reschedule_send', 'Reschedule'), onPress: () => setRescheduleFor(actionsFor) },
-    { label: t('common.edit', 'Edit'), onPress: () => onEdit(actionsFor) },
+    ...(!actionsFor.messageUnavailable && jmapClient.hasDelayedSend()
+      && actionsFor.recipientOutcomes?.some(recipient => ['queued', 'retry', 'canceled'].includes(recipient.status)) ? [
+      { label: t('email_viewer.send_now', 'Send now'), onPress: () => onSendNow(actionsFor) },
+      { label: t('email_list.reschedule_send', 'Reschedule'), onPress: () => setRescheduleFor(actionsFor) },
+    ] : []),
+    ...(!actionsFor.messageUnavailable ? [{ label: t('common.edit', 'Edit'), onPress: () => onEdit(actionsFor) }] : []),
     { label: t('email_list.cancel_scheduled_send', 'Cancel send'), destructive: true, onPress: () => onCancel(actionsFor) },
   ] : [];
 
@@ -416,7 +442,7 @@ export default function ScheduledScreen({ navigation }: Props) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     header: {

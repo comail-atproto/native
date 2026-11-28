@@ -6,7 +6,8 @@ import {
 } from '../icons';
 import { SettingsSection, ToggleSwitch } from './settings-section';
 import Button from '../Button';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useSettingsStore } from '../../stores/settings-store';
 import { useFilterStore } from '../../stores/filter-store';
@@ -32,7 +33,8 @@ function isReadonlyRule(r: FilterRule): boolean {
 // Expanded "IF ... / THEN ..." view (webmail VisualRuleSummary, 1.4.6): every
 // condition and action as a chip, with the match-type hint after the IF row.
 function VisualRuleSummary({ rule, t, c }: { rule: FilterRule; t: Translate; c: ThemePalette }) {
-  const styles = useMemo(() => makeSummaryStyles(c), [c]);
+  const typography = useTypography();
+  const styles = useMemo(() => makeSummaryStyles(c, typography), [c, typography]);
   const joiner = rule.matchType === 'all' ? t('settings.filters.and', 'and') : t('settings.filters.or', 'or');
   const matchLabel = rule.matchType === 'all'
     ? t('settings.filters.match_all_conditions', 'all match')
@@ -81,7 +83,7 @@ function VisualRuleSummary({ rule, t, c }: { rule: FilterRule; t: Translate; c: 
   );
 }
 
-function makeSummaryStyles(c: ThemePalette) {
+function makeSummaryStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     wrap: { gap: 4, marginTop: 6 },
     row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
@@ -102,7 +104,8 @@ interface FilterSettingsProps {
 
 export function FilterSettings({ onOpenVacation }: FilterSettingsProps = {}) {
   const c = useColors();
-  const styles = useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
 
   const hydrated = useSettingsStore((s) => s.hydrated);
@@ -502,7 +505,7 @@ export function FilterSettings({ onOpenVacation }: FilterSettingsProps = {}) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     statusText: { ...typography.body, color: c.mutedForeground, paddingVertical: spacing.md },
     loadingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },

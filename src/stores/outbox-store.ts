@@ -22,11 +22,13 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { generateUUID } from '../lib/uuid';
+import { generateAccountId } from '../lib/account-utils';
+import { flushRescuedDrafts } from '../lib/compose-rescue';
 import { isTransientNetworkError, isAuthError } from '../lib/network-error';
 import { useNetworkStore } from './network-store';
 import { jmapClient } from '../api/jmap-client';
 import {
-  patchKeywordsForEmails, setEmailMailboxes, destroyEmails, archiveEmails, unprefixMailboxId,
+  patchKeywordsForEmails, setEmailMailboxes, destroyEmails, archiveEmails, unprefixMailboxId, saveDraftVersion,
 } from '../api/email';
 import type { KeywordPatch } from '../lib/keyword-patch';
 import type { ArchiveMode } from './settings-store';
@@ -298,7 +300,6 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
     if (get().flushing || get().paused) return;
     const accountId = get().activeAccountId;
     if (!accountId) return;
-    if (get().entries.length === 0) return;
     // Need a live client that's actually serving this account, and a network.
     if (!jmapClient.isConnected) return;
     if (!useNetworkStore.getState().online) return;
@@ -307,6 +308,7 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
     let brokeTransient = false;
     let dropped = false;
     try {
+      await saveRescuedDrafts(accountId);
       // Process oldest-first so dependent moves replay in the order they were
       // made. We snapshot the order but re-read the live list each iteration,
       // since a concurrent enqueue may have coalesced/removed entries.
@@ -389,6 +391,26 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
     }
   },
 }));
+
+async function saveRescuedDrafts(accountId: string): Promise<void> {
+  const isCurrent = () => useOutboxStore.getState().activeAccountId === accountId
+    && jmapClient.isConnected && useNetworkStore.getState().online
+    && !!jmapClient.username && !!jmapClient.serverUrl
+    && generateAccountId(jmapClient.username, jmapClient.serverUrl) === accountId;
+  if (!isCurrent()) return;
+  try {
+    const saved = await flushRescuedDrafts(accountId, {
+      isCurrent,
+      save: draft => saveDraftVersion(draft.outgoing, draft.draftsMailboxId, draft.previousDraftId, draft.jmapAccountId),
+    });
+    if (saved > 0 && isCurrent()) {
+      const [{ toast }, { useLocaleStore }] = await Promise.all([import('./toast-store'), import('./locale-store')]);
+      toast.info(useLocaleStore.getState().t('email_composer.recovered_drafts_saved', 'Recovered drafts saved to Drafts'));
+    }
+  } catch (error) {
+    console.warn('[outbox] draft recovery failed', error);
+  }
+}
 
 // ── Internal helpers that mutate+persist the live list ──────────────────────
 

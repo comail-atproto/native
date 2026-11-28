@@ -19,6 +19,7 @@ import { FirstTouchGate } from './first-touch-gate';
 import { beginOwnWrite, recordOwnEmailWrites } from './own-writes';
 import { COMAIL_INBOX_URL, type ComailAccount } from '../lib/comail-config';
 import { comailFetch } from './comail';
+import { SpaceMailAdapter, type PrivateSubmission } from '../lib/space-mail/adapter';
 
 // Refresh OAuth access tokens this many ms before they actually expire so
 // in-flight requests don't race the expiry window.
@@ -148,6 +149,7 @@ export class JMAPClient {
     session: JMAPSession; accountId: string; did: string; expiresAt: number; request: Promise<string>;
   };
   private credentials: StoredCredentials | null = null;
+  private spaceMailAdapter: SpaceMailAdapter | null = null;
   private _accountId: string | null = null;
   private firstTouchGate = new FirstTouchGate();
   private rateLimitedUntil = 0;
@@ -178,6 +180,43 @@ export class JMAPClient {
 
   get comailAccount(): ComailAccount | null {
     return this.credentials?.comail ?? null;
+  }
+  get isPDSMail(): boolean { return this.spaceMailAdapter !== null; }
+  get privateMailReauthorizationRequired(): boolean { return this.privateMailNeedsReauthorization; }
+  private privateMailNeedsReauthorization = false;
+
+  async uploadPrivateBlob(bytes: Uint8Array, type: string): Promise<{ blobId: string; size: number; type: string }> {
+    if (!this.spaceMailAdapter) throw new Error('Private mail is unavailable');
+    return this.spaceMailAdapter.upload(bytes, type);
+  }
+
+  async savePrivateDraft(data: Record<string, unknown>, previousId?: string): Promise<string> {
+    if (!this.spaceMailAdapter) throw new Error('Private mail is unavailable');
+    return this.spaceMailAdapter.saveDraft(data, previousId);
+  }
+
+  async sendPrivateEmail(data: Record<string, unknown>, options: { sender: string; recipients: string[]; sentMailboxId: string; delayedUntil?: string; delaySeconds?: number; requestDsn?: boolean }): Promise<{ emailId: string; submission: Pick<PrivateSubmission, 'id' | 'status' | 'recipients'>; sendAt?: string }> {
+    if (!this.spaceMailAdapter) throw new Error('Private mail is unavailable');
+    const { state, submission, delayedUntil } = await this.spaceMailAdapter.sendComposed(data, options);
+    return { emailId: state.logicalMessageId, submission, sendAt: delayedUntil };
+  }
+
+  async privateScheduledSubmissions(): Promise<PrivateSubmission[]> {
+    if (!this.spaceMailAdapter) throw new Error('Private mail is unavailable');
+    return this.spaceMailAdapter.scheduledSubmissions();
+  }
+  async unsubmittedPrivateMail(): Promise<import('./types').Email[]> {
+    return this.spaceMailAdapter ? this.spaceMailAdapter.unsubmittedSentCopies() : [];
+  }
+
+  async cancelPrivateSubmission(id: string): Promise<void> {
+    if (!this.spaceMailAdapter) throw new Error('Private mail is unavailable');
+    return this.spaceMailAdapter.cancelSubmission(id);
+  }
+
+  async reschedulePrivateSubmission(id: string, notBefore: number): Promise<PrivateSubmission> {
+    if (!this.spaceMailAdapter) throw new Error('Private mail is unavailable');
+    return this.spaceMailAdapter.rescheduleSubmission(id, notBefore);
   }
 
   // True when the session authenticates with a Bearer token (OAuth handoff or
@@ -270,6 +309,17 @@ export class JMAPClient {
     this.credentials = credentials;
 
     try {
+      if (comail?.mailMode === 'pds') {
+        await this.connectPrivateMail(comail, username);
+        if (this.credentials !== credentials) throw new Error('account_changed');
+        const accountId = generateAccountId(username, baseUrl);
+        await SecureStore.setItemAsync(credentialsKey(accountId), JSON.stringify(credentials));
+        if (this.credentials !== credentials) throw new Error('account_changed');
+        return this.session!;
+      }
+      this.spaceMailAdapter?.clear();
+      this.spaceMailAdapter = null;
+      this.privateMailNeedsReauthorization = false;
       this.session = this.rewriteSessionUrls(await this.fetchSession(baseUrl), baseUrl);
       this._accountId = this.resolveAccountId(this.session);
       this.firstTouchGate.reset();
@@ -280,11 +330,47 @@ export class JMAPClient {
         JSON.stringify(credentials),
       );
     } catch (error) {
-      await this.revokeComailCredential(credentials);
+      if (this.credentials === credentials && !(error instanceof Error && error.message === 'account_changed'))
+        await this.revokeComailCredential(credentials);
       throw error;
     }
 
     return this.session;
+  }
+
+  private async connectPrivateMail(comail: ComailAccount, username: string): Promise<void> {
+    this._accountId = comail.did;
+    const session: JMAPSession = { apiUrl: `${COMAIL_INBOX_URL}/webmail/native/mail`, downloadUrl: '', uploadUrl: '', eventSourceUrl: '',
+      state: 'pds', username, capabilities: { [CAPABILITIES.CORE]: {}, [CAPABILITIES.MAIL]: {} },
+      primaryAccounts: { [CAPABILITIES.MAIL]: comail.did },
+      accounts: { [comail.did]: { name: username, isPersonal: true, isReadOnly: false, accountCapabilities: { [CAPABILITIES.MAIL]: {} } } } };
+    this.session = session;
+    const adapter = new SpaceMailAdapter(() => this.credentials?.comail === comail ? 0 : undefined,
+      { accountId: comail.did, did: comail.did, username }, async (url, init) => {
+        const operation = url.split('?')[0].replace(/^\/api\/mail\//, '');
+        return comailFetch(this, `/mail/${operation}`, { ...init, headers: { ...init?.headers, 'Content-Type': 'application/json' } });
+      });
+    this.spaceMailAdapter = adapter;
+    try {
+      const bootstrap = await adapter.bootstrap();
+      if (this.spaceMailAdapter !== adapter || this.credentials?.comail !== comail) throw new Error('account_changed');
+      this.privateMailNeedsReauthorization = bootstrap.capabilities.submissionReauthorizationRequired === true;
+      if (bootstrap.capabilities.submission && bootstrap.capabilities.nativeSubmission) {
+        const submission = { submissionExtensions: bootstrap.capabilities.maxDelayedSendSeconds ? { DSN: {}, FUTURERELEASE: {} } : { DSN: {} },
+          maxDelayedSend: bootstrap.capabilities.maxDelayedSendSeconds ?? 0 };
+        session.capabilities[CAPABILITIES.SUBMISSION] = submission;
+        session.accounts[comail.did].accountCapabilities![CAPABILITIES.SUBMISSION] = submission;
+        session.primaryAccounts[CAPABILITIES.SUBMISSION] = comail.did;
+      }
+      this.firstTouchGate.reset();
+    } catch (error) {
+      if (this.spaceMailAdapter === adapter && this.credentials?.comail === comail) {
+        this.spaceMailAdapter = null;
+        this.session = null;
+        this._accountId = null;
+      }
+      throw error;
+    }
   }
 
   /**
@@ -319,6 +405,8 @@ export class JMAPClient {
     const baseUrl = serverUrl.replace(/\/+$/, '');
     this.credentials = { serverUrl: baseUrl, username: '', password: '', accessToken };
 
+    this.spaceMailAdapter?.clear();
+    this.spaceMailAdapter = null;
     this.session = this.rewriteSessionUrls(await this.fetchSession(baseUrl), baseUrl);
     this._accountId = this.resolveAccountId(this.session);
     this.firstTouchGate.reset();
@@ -349,6 +437,8 @@ export class JMAPClient {
       tokenSource: tokens.source,
     };
 
+    this.spaceMailAdapter?.clear();
+    this.spaceMailAdapter = null;
     this.session = this.rewriteSessionUrls(await this.fetchSession(baseUrl), baseUrl);
     this._accountId = this.resolveAccountId(this.session);
     this.firstTouchGate.reset();
@@ -523,6 +613,12 @@ export class JMAPClient {
     // avoid clearing credentials when the server is just unreachable.
     this.credentials = creds;
     this.firstTouchGate.reset();
+    if (creds.comail?.mailMode === 'pds') {
+      await this.connectPrivateMail(creds.comail, creds.username);
+      return true;
+    }
+    this.spaceMailAdapter?.clear();
+    this.spaceMailAdapter = null;
     try {
       this.session = this.rewriteSessionUrls(
         await this.fetchSession(creds.serverUrl),
@@ -555,6 +651,7 @@ export class JMAPClient {
       session: this.session,
       credentials: this.credentials,
       accountId: this._accountId,
+      spaceMailAdapter: this.spaceMailAdapter,
     };
   }
 
@@ -562,6 +659,7 @@ export class JMAPClient {
     this.session = snap.session;
     this.credentials = snap.credentials;
     this._accountId = snap.accountId;
+    this.spaceMailAdapter = snap.spaceMailAdapter;
     this.firstTouchGate.reset();
   }
 
@@ -621,6 +719,9 @@ export class JMAPClient {
   // Reset in-memory state without touching persisted credentials (used on
   // account switch so the active account's stored creds remain available).
   reset(): void {
+    this.spaceMailAdapter?.clear();
+    this.spaceMailAdapter = null;
+    this.privateMailNeedsReauthorization = false;
     this.session = null;
     this.comailCalendarDiscovery = undefined;
     this.credentials = null;
@@ -920,6 +1021,10 @@ export class JMAPClient {
     using?: string[],
   ): Promise<JMAPResponseBody> {
     if (!this.session) throw new Error('Not connected');
+    if (this.spaceMailAdapter) {
+      if (methodCalls.some(([name]) => name.startsWith('Calendar'))) return this.postRequest(methodCalls, using);
+      return this.spaceMailAdapter.request(methodCalls);
+    }
     // Log the states our own mail writes move between, so the mail store can
     // recognise their push echo (see api/own-writes).
     const settled = beginOwnWrite(methodCalls);
@@ -1308,12 +1413,21 @@ export class JMAPClient {
       .replace('{type}', encodeURIComponent(type || 'application/octet-stream'));
   }
 
+  async parsePrivateAttachment(blobId: string, offset: number, length: number) {
+    if (!this.spaceMailAdapter) throw new Error('PDS mailbox required');
+    return this.spaceMailAdapter.parseAttachment(blobId, offset, length);
+  }
+
   async fetchBlobArrayBuffer(
     blobId: string,
     name?: string,
     type?: string,
     accountId?: string,
   ): Promise<ArrayBuffer> {
+    if (this.spaceMailAdapter) {
+      if (accountId && accountId !== this.accountId) throw new Error('Choose the account that owns this message');
+      return this.spaceMailAdapter.blob(blobId).then(part => part.bytes.buffer);
+    }
     const url = this.getBlobDownloadUrl(blobId, name, type, accountId);
     const response = await this.authenticatedFetch(url, undefined, {
       timeoutMs: BLOB_TIMEOUT_MS,
@@ -1332,6 +1446,7 @@ export interface ClientSnapshot {
   session: JMAPSession | null;
   credentials: StoredCredentials | null;
   accountId: string | null;
+  spaceMailAdapter: SpaceMailAdapter | null;
 }
 
 // ── URL helpers ──────────────────────────────────────────

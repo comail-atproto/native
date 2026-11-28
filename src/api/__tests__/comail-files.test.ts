@@ -35,10 +35,10 @@ const file = {
   blob: { cid: 'opaque', mimeType: 'text/plain', size: 5 },
   $type: 'email.atmos.filePersonal.file',
 };
-beforeEach(() => vi.clearAllMocks());
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => { vi.clearAllMocks(); Object.assign(jmapClient, { comailAccount: { ...jmapClient.comailAccount } }); });
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-it.each([1, 2, 3, 16_382, 16_383, 16_384, 1024 * 1024])(
+it.each([0, 1, 2, 3, 16_382, 16_383, 16_384, 1024 * 1024])(
   'encodes %i binary bytes without browser base64 globals',
   (size) => {
     vi.stubGlobal('btoa', undefined);
@@ -51,13 +51,24 @@ it.each([1, 2, 3, 16_382, 16_383, 16_384, 1024 * 1024])(
   },
 );
 
-it('rejects empty and oversized uploads before encoding', () => {
-  expect(() => prepareComailUpload('empty', '', new Uint8Array())).toThrow(
-    '35 MB',
-  );
+it('rejects oversized uploads before encoding', () => {
   expect(() =>
     prepareComailUpload('large', '', new Uint8Array(MAX_COMAIL_FILE_BYTES + 1)),
   ).toThrow('35 MB');
+});
+
+it('loads folders and empty files without rejecting the whole inventory', async () => {
+  const empty = { ...file, size: 0, name: 'empty.txt',
+    sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    blob: { ...file.blob, size: 0 } };
+  const folder = { ...empty, fileId: `file-${'d'.repeat(64)}`, name: 'Documents', mimeType: 'inode/directory',
+    blob: { ...empty.blob, mimeType: 'inode/directory' } };
+  request.mockResolvedValueOnce(new Response(JSON.stringify({ actorDID: 'did:plc:owner', files: [folder, empty] })));
+  expect(await listComailFiles()).toEqual([folder, empty]);
+  request.mockResolvedValueOnce(new Response(new Uint8Array()));
+  expect(await downloadComailFile(empty)).toEqual(new Uint8Array());
+  request.mockResolvedValueOnce(new Response(JSON.stringify({ actorDID: 'did:plc:owner', files: [{ ...empty, size: -1 }] })));
+  await expect(listComailFiles({ force: true })).rejects.toThrow('Invalid');
 });
 
 it('verifies upload responses without browser base64 globals', async () => {
@@ -124,4 +135,41 @@ it('discards file content if the account changes while the body is read', async 
   } finally {
     Object.assign(jmapClient, { comailAccount: original });
   }
+});
+
+it('shares inventory reads and reuses the result briefly, with a forced refresh', async () => {
+  request.mockImplementation(async () => Response.json({ actorDID: 'did:plc:owner', files: [file] }));
+  const [a, b] = await Promise.all([listComailFiles(), listComailFiles()]);
+  expect(a).toEqual(b);
+  await listComailFiles();
+  expect(request).toHaveBeenCalledTimes(1);
+  await listComailFiles({ force: true });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('discards cached inventory after account changes and retries failures', async () => {
+  request.mockImplementation(async () => Response.json({ actorDID: 'did:plc:owner', files: [file] }));
+  await listComailFiles();
+  Object.assign(jmapClient, { comailAccount: { ...jmapClient.comailAccount } });
+  request.mockRejectedValueOnce(new Error('Offline'));
+  await expect(listComailFiles()).rejects.toThrow('Offline');
+  await expect(listComailFiles()).resolves.toHaveLength(1);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('expires the inventory snapshot and clears it after a write or failed refresh', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  request.mockImplementation(async () => Response.json({ actorDID: 'did:plc:owner', files: [file] }));
+  await listComailFiles();
+  clock.mockReturnValue(31_001);
+  await listComailFiles();
+  expect(request).toHaveBeenCalledTimes(2);
+  request.mockResolvedValueOnce(Response.json({ deleted: true }));
+  await deleteComailFile(file);
+  await listComailFiles();
+  expect(request).toHaveBeenCalledTimes(4);
+  request.mockRejectedValueOnce(new Error('Denied'));
+  await expect(listComailFiles({ force: true })).rejects.toThrow('Denied');
+  await listComailFiles();
+  expect(request).toHaveBeenCalledTimes(6);
 });

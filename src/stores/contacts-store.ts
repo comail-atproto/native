@@ -227,6 +227,7 @@ export function normalizeSuggestions(results: RecipientSuggestion[]): RecipientS
 // AddressBook/get or ContactCard/query requests at once (Stalwart mints its
 // default collections lazily on first touch, #907) and a "trust sender" tap
 // never races the passive trusted-senders load.
+let loadGeneration = 0;
 let addressBooksPromise: Promise<void> | null = null;
 let contactsPromise: Promise<void> | null = null;
 let trustedSendersPromise: Promise<void> | null = null;
@@ -289,11 +290,12 @@ export const useContactsStore = create<ContactsState>()(
       };
 
       const loadAddressBooks = async (): Promise<void> => {
+        const generation = loadGeneration;
         try {
           const addressBooks = (await fetchAllAddressBooks()) ?? [];
-          set({ addressBooks });
+          if (generation === loadGeneration) set({ addressBooks });
         } catch (err) {
-          set({ error: err instanceof Error ? err.message : 'Failed to load address books' });
+          if (generation === loadGeneration) set({ error: err instanceof Error ? err.message : 'Failed to load address books' });
         }
       };
 
@@ -337,8 +339,9 @@ export const useContactsStore = create<ContactsState>()(
           // has set up the client.
           if (!jmapClient.isConnected) return;
           if (addressBooksPromise) return addressBooksPromise;
+          const generation = loadGeneration;
           addressBooksPromise = loadAddressBooks().finally(() => {
-            addressBooksPromise = null;
+            if (generation === loadGeneration) addressBooksPromise = null;
           });
           return addressBooksPromise;
         },
@@ -346,27 +349,31 @@ export const useContactsStore = create<ContactsState>()(
         fetchContacts: async (filter) => {
           if (!jmapClient.isConnected) return;
           if (contactsPromise) return contactsPromise;
+          const generation = loadGeneration;
           contactsPromise = (async () => {
-            // Books first: AddressBook/get is the call that makes Stalwart mint
-            // the default book, so ContactCard/query must never run alongside it.
-            if (addressBooksPromise) await addressBooksPromise;
+            // Stalwart creates its default book lazily. Comail books and cards
+            // can read the same snapshot together.
+            if (addressBooksPromise && !jmapClient.comailAccount) await addressBooksPromise;
+            if (generation !== loadGeneration) return;
             set({ loading: true, error: null });
             try {
               let contacts: ContactCard[];
               const filtered = !!filter && Object.keys(filter).length > 0;
               if (filtered) {
                 const ids = (await queryContacts(filter)) ?? [];
+                if (generation !== loadGeneration) return;
                 contacts = ids.length > 0 ? ((await fetchContactsByIds(ids)) ?? []) : [];
               } else {
                 contacts = (await fetchAllContacts()) ?? [];
               }
               // A filtered load leaves only some of the cards in state.
+              if (generation !== loadGeneration) return;
               set({ contacts, loading: false, contactsFetchedAt: filtered ? 0 : Date.now() });
             } catch (err) {
-              set({ loading: false, error: err instanceof Error ? err.message : 'Failed to load contacts' });
+              if (generation === loadGeneration) set({ loading: false, error: err instanceof Error ? err.message : 'Failed to load contacts' });
             }
           })().finally(() => {
-            contactsPromise = null;
+            if (generation === loadGeneration) contactsPromise = null;
           });
           return contactsPromise;
         },
@@ -833,21 +840,26 @@ export const useContactsStore = create<ContactsState>()(
           persistCategory(category);
         },
 
-        reset: () => set({
-          addressBooks: [],
-          contacts: [],
-          selectedCategory: { type: 'all' },
-          loading: false,
-          error: null,
-          contactsFetchedAt: 0,
-          trustedSendersBookId: null,
-          trustedSenderEmails: [],
-          trustedSendersLoaded: false,
-          trustedSendersLoading: false,
-          recentRecipients: [],
-          recentRecipientsLoaded: false,
-          sentMailboxId: null,
-        }),
+        reset: () => {
+          loadGeneration += 1;
+          addressBooksPromise = null;
+          contactsPromise = null;
+          set({
+            addressBooks: [],
+            contacts: [],
+            selectedCategory: { type: 'all' },
+            loading: false,
+            error: null,
+            contactsFetchedAt: 0,
+            trustedSendersBookId: null,
+            trustedSenderEmails: [],
+            trustedSendersLoaded: false,
+            trustedSendersLoading: false,
+            recentRecipients: [],
+            recentRecipientsLoaded: false,
+            sentMailboxId: null,
+          });
+        },
       };
     },
     {

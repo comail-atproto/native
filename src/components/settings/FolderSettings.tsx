@@ -16,7 +16,8 @@ import {
 } from '../icons';
 import { SettingsSection, Select } from './settings-section';
 import Button from '../Button';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { ownMailboxes, mailboxSubtreeIds } from '../../lib/mailbox-tree';
 import { localizeMailboxName } from '../../lib/mailbox-label';
@@ -69,7 +70,8 @@ export function FolderSettings() {
   // Centred on a wide window, clear of side insets in landscape.
   const sheetInsets = useSheetInsets();
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const allMailboxes = useEmailStore((s) => s.mailboxes);
   const mailboxes = React.useMemo(() => ownMailboxes(allMailboxes), [allMailboxes]);
@@ -400,7 +402,7 @@ export function FolderSettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { gap: spacing.xxxl },
     headerRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingVertical: spacing.sm },

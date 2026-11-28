@@ -9,6 +9,12 @@
     "alerts": {
       "minutes_after": "{count, plural, one {# minute after} other {# minutes after}}"
     },
+    "atmosphere": {
+      "going": "Going",
+      "hosting": "Hosting",
+      "interested": "Interested",
+      "your_status": "Your status"
+    },
     "authorization": {
       "check": "Login with Atmosphere",
       "checking": "Connecting…",
@@ -81,6 +87,8 @@
       "trust_sender_mismatch_unverified": "The sender does not match the organizer and the message is not authenticated.",
       "trust_verified": "Sender verified"
     },
+    "loading_atmosphere": "Loading Atmosphere…",
+    "loading_events": "Loading events…",
     "management": {
       "clear_confirm": "Remove all",
       "clear_description": "Every event in this calendar will be deleted. Events that also belong to another calendar are only unlinked.",
@@ -258,6 +266,7 @@
       "no_address_book": "Create an address book before importing contacts.",
       "picker_failed": "Could not open the file picker"
     },
+    "loading": "Loading contacts…",
     "no_tags_hint": "No tags yet. Type one above.",
     "picker": {
       "add_count": "{count, plural, =0 {Add} other {Add (#)}}",
@@ -287,11 +296,20 @@
     "signing_out": "Removing synced contacts and calendars from this device…"
   },
   "email_composer": {
+    "saved_on_device": "Saved on this device",
+    "saved_on_device_body": "It will move to Drafts when this account reconnects.",
+    "recovered_drafts_saved": "Recovered drafts saved to Drafts",
     "attach_camera": "Camera",
     "attachment_reminder_body": "Your message mentions \"{keyword}\" but no file is attached. Send anyway?",
     "attachment_reminder_title": "Forgot an attachment?",
     "attachment_too_large": "This file is larger than the server allows ({size} > {max}).",
     "attachments_too_large_total": "The attachments would exceed the {max} this server allows per message.",
+    "check_scheduled_result": "Check Scheduled for the delivery result.",
+    "delivery_attention": "Delivery needs attention",
+    "delivery_failed_body": "Delivery failed for one or more recipients. Check Scheduled and Sent before sending again.",
+    "delivery_queued": "Queued for delivery",
+    "delivery_uncertain": "Delivery outcome uncertain",
+    "delivery_uncertain_body": "Check Scheduled and Sent before sending again.",
     "editor_unavailable": "Could not read the message content. Copy your text, then close and reopen the composer.",
     "format_plain_text": "Switch to plain text",
     "format_rich_text": "Switch to rich text (HTML)",
@@ -446,7 +464,8 @@
       "no_identity": "No sending identity available"
     },
     "view_dark_mode": "View in dark mode",
-    "view_light_mode": "View in light mode"
+    "view_light_mode": "View in light mode",
+    "cannot_display_message": "This message cannot be displayed. Its original source is still available."
   },
   "files": {
     "delete_cascade_hint": "Folders are deleted along with everything inside them. This can't be undone.",
@@ -627,10 +646,18 @@
   "scheduled": {
     "cancel_body": "The message will not be delivered. A copy stays in your Sent folder.",
     "cancel_failed": "Cancel failed",
+    "delivery_uncertain": "Delivery outcome uncertain",
     "edit_failed": "Could not open the message for editing",
     "keep_scheduled": "Keep scheduled",
+    "message_unavailable": "Message unavailable",
+    "message_unavailable_cancel": "The saved Sent message is missing. You can still cancel the pending delivery.",
+    "missing_message_cancel_body": "The saved Sent message is unavailable. Cancel stops recipients still waiting.",
+    "partial_cancel_body": "Cancel stops only recipients still waiting. Others may have received the message. A copy stays in Sent.",
+    "partial_delivery_body": "Cancel the remaining delivery first. Keep the Sent copy for your records.",
+    "partial_delivery_title": "Some recipients may have received this message",
     "reschedule_failed": "Reschedule failed",
-    "send_now_failed": "Could not send now"
+    "send_now_failed": "Could not send now",
+    "waiting_for_delivery": "Waiting for delivery"
   },
   "settings": {
     "about": {
@@ -1235,7 +1262,7 @@
     "themes": {
       "default_description": "The default light and dark palettes.",
       "default_name": "Bulwark",
-      "mobile_description": "Pick a colour theme for the app. Holiday styling stays on the sign-in screen. Custom theme packages are managed in the webmail.",
+      "mobile_description": "Comail is the default. Your selected colour theme applies throughout the app, including sign-in. Custom theme packages are managed in the webmail.",
       "title": "Themes"
     },
     "troubleshooting": {

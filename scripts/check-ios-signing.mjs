@@ -7,7 +7,7 @@ const required = [
 ];
 const missing = required.filter(name => !process.env[name]);
 if (missing.length && process.env.UPLOAD_TO_TESTFLIGHT === 'true') {
-  console.error(`::error::TestFlight signing is not configured. Missing repository secrets: ${missing.join(', ')}.`);
+  console.error(`::error::TestFlight signing is not configured. Missing environment secrets: ${missing.join(', ')}.`);
   process.exit(1);
 }
 appendFileSync(process.env.GITHUB_OUTPUT, `signed=${missing.length === 0}\n`);

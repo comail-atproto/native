@@ -1,7 +1,18 @@
 import type { CalendarEvent, Participant } from '../api/types';
+import type { TranslateFn } from '../stores/locale-store';
 import { generateUUID } from './uuid';
 
 // Port of the webmail's lib/calendar-participants.ts.
+
+export function getAtmoAttendanceLabel(event: CalendarEvent, t: TranslateFn): string | null {
+  if (event.source !== 'atproto-public') return null;
+  switch (event.atmoAttendance) {
+    case 'going': return t('calendar.atmosphere.going', 'Going');
+    case 'interested': return t('calendar.atmosphere.interested', 'Interested');
+    case 'hosting': return t('calendar.atmosphere.hosting', 'Hosting');
+    default: return null;
+  }
+}
 
 export interface ParticipantInfo {
   id: string;

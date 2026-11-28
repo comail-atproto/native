@@ -47,6 +47,8 @@ export interface TnefAttachment {
   name: string;
   mimeType: string;
   data: Uint8Array;
+  offset: number;
+  length: number;
 }
 
 export interface TnefResult {
@@ -93,6 +95,8 @@ class BinaryReader {
   skip(n: number): void {
     this.offset += n;
   }
+
+  get position(): number { return this.offset; }
 
   get remaining(): number {
     return this.bytes.byteLength - this.offset;
@@ -165,8 +169,8 @@ function decodeMAPIString(data: Uint8Array, propType: number): string {
   return decodeUtf8(data.subarray(0, len));
 }
 
-function parseMAPIProps(data: Uint8Array): Map<number, { type: number; value: Uint8Array | number | null }> {
-  const props = new Map<number, { type: number; value: Uint8Array | number | null }>();
+function parseMAPIProps(data: Uint8Array): Map<number, { type: number; value: Uint8Array | number | null; offset?: number }> {
+  const props = new Map<number, { type: number; value: Uint8Array | number | null; offset?: number }>();
   const r = new BinaryReader(data);
 
   if (r.remaining < 4) return props;
@@ -200,11 +204,13 @@ function parseMAPIProps(data: Uint8Array): Map<number, { type: number; value: Ui
       if (r.remaining < 4) break;
       const valueCount = r.readUint32LE();
       let lastValue: Uint8Array | null = null;
+      let offset = 0;
       for (let j = 0; j < valueCount && r.remaining > 0; j++) {
+        offset = r.position + 4;
         lastValue = readMAPIVarValue(r);
       }
       if (!isMultiValue && lastValue) {
-        props.set(propID, { type: propType, value: lastValue });
+        props.set(propID, { type: propType, value: lastValue, offset });
       }
     } else if (isMultiValue) {
       if (r.remaining < 4) break;
@@ -213,8 +219,9 @@ function parseMAPIProps(data: Uint8Array): Map<number, { type: number; value: Ui
         readMAPIFixedValue(r, baseType);
       }
     } else {
+      const offset = r.position;
       const value = readMAPIFixedValue(r, baseType);
-      props.set(propID, { type: propType, value });
+      props.set(propID, { type: propType, value, offset });
     }
   }
 
@@ -233,7 +240,7 @@ export function parseTnef(data: Uint8Array): TnefResult {
 
   r.skip(2); // legacy key
 
-  let curAttach: { name: string; mimeType: string; data: Uint8Array | null } | null = null;
+  let curAttach: { name: string; mimeType: string; data: Uint8Array | null; offset: number } | null = null;
 
   while (r.remaining >= 11) {
     const level = r.readUint8();
@@ -242,6 +249,7 @@ export function parseTnef(data: Uint8Array): TnefResult {
 
     if (attrLen > r.remaining - 2) break;
 
+    const attrOffset = r.position;
     const attrData = r.readBytes(attrLen);
     r.skip(2); // checksum
 
@@ -269,15 +277,16 @@ export function parseTnef(data: Uint8Array): TnefResult {
     } else if (level === LVL_ATTACHMENT) {
       if (attrID === attAttachRenddata) {
         if (curAttach?.data) {
-          result.attachments.push({ name: curAttach.name, mimeType: curAttach.mimeType, data: curAttach.data });
+          result.attachments.push({ name: curAttach.name, mimeType: curAttach.mimeType, data: curAttach.data, offset: curAttach.offset, length: curAttach.data.byteLength });
         }
-        curAttach = { name: 'attachment', mimeType: 'application/octet-stream', data: null };
+        curAttach = { name: 'attachment', mimeType: 'application/octet-stream', data: null, offset: 0 };
       } else if (attrID === attAttachTitle && curAttach) {
         let len = attrData.byteLength;
         if (len > 0 && attrData[len - 1] === 0) len--;
         curAttach.name = decodeUtf8(attrData.subarray(0, len));
       } else if (attrID === attAttachData && curAttach) {
         curAttach.data = attrData;
+        curAttach.offset = attrOffset;
       } else if (attrID === attAttachment && curAttach) {
         const props = parseMAPIProps(attrData);
 
@@ -292,15 +301,16 @@ export function parseTnef(data: Uint8Array): TnefResult {
         }
 
         const attachData = props.get(PR_ATTACH_DATA_BIN);
-        if (attachData?.value instanceof Uint8Array) {
+        if (attachData?.value instanceof Uint8Array && attachData.offset !== undefined) {
           curAttach.data = attachData.value;
+          curAttach.offset = attrOffset + attachData.offset;
         }
       }
     }
   }
 
   if (curAttach?.data) {
-    result.attachments.push({ name: curAttach.name, mimeType: curAttach.mimeType, data: curAttach.data });
+    result.attachments.push({ name: curAttach.name, mimeType: curAttach.mimeType, data: curAttach.data, offset: curAttach.offset, length: curAttach.data.byteLength });
   }
 
   return result;

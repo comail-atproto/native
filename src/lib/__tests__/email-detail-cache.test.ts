@@ -371,3 +371,20 @@ describe('clearing the cache', () => {
     expect(peekDetail('e2')).toBeUndefined();
   });
 });
+
+it('keeps a verified embedded slice in the existing device copy and isolates accounts', async () => {
+  const { rememberEmbeddedSlice } = await import('../email-detail-cache');
+  const { jmapClient } = await import('../../api/jmap-client');
+  const email = { ...full('slice'), attachments: [{ blobId: 'parent-blob', type: 'application/ms-tnef' }] };
+  const view = { subject: 'inner', messageId: [], inReplyTo: [], references: [], from: [], to: [], cc: [], bcc: [], replyTo: [], headers: [], attachments: [], text: 'Café' };
+  fullGet.mockResolvedValue(fullResponse([email]));
+  await loadDetail(email.id);
+  await useOfflineCacheStore.getState().put(email, 100);
+  rememberEmbeddedSlice(email, undefined, 'parent-blob', 7, 12, view);
+  await flush();
+  expect(peekDetail(email.id)?.attachments?.[0].embeddedSlices?.['7:12']).toEqual(view);
+  expect((await useOfflineCacheStore.getState().get(email.id))?.attachments?.[0].embeddedSlices?.['7:12']).toEqual(view);
+  const old = jmapClient.username;
+  Object.assign(jmapClient, { username: 'other' });
+  try { expect(peekDetail(email.id)).toBeUndefined(); } finally { Object.assign(jmapClient, { username: old }); }
+});

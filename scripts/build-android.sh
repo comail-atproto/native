@@ -9,4 +9,5 @@ if [[ "$(uname -s)" == Darwin ]]; then
   fi
   export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 fi
-./gradlew :app:assembleDebug --console=plain
+# Debug builds skip Hermes, so compile the release JavaScript as well.
+./gradlew :app:createBundleReleaseJsAndAssets :app:assembleDebug --console=plain

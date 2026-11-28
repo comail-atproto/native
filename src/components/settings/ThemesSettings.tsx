@@ -2,7 +2,8 @@ import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Check } from '../icons';
 import { SettingsSection } from './settings-section';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { resolvePalette, useColors, useResolvedTheme } from '../../theme/colors';
 import { APP_THEMES, getAppTheme } from '../../theme/comail-themes';
 import { useSettingsStore } from '../../stores/settings-store';
@@ -15,7 +16,8 @@ import { useLocaleStore } from '../../stores/locale-store';
  */
 export function ThemesSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const scheme = useResolvedTheme();
   const hydrated = useSettingsStore((s) => s.hydrated);
@@ -32,7 +34,7 @@ export function ThemesSettings() {
       title={t('settings.themes.title', 'Themes')}
       description={t(
         'settings.themes.mobile_description',
-        'Pick a colour theme for the app. Holiday styling stays on the sign-in screen. Custom theme packages are managed in the webmail.',
+        'Comail is the default. Your selected colour theme applies throughout the app, including sign-in. Custom theme packages are managed in the webmail.',
       )}
     >
       <View style={styles.grid}>
@@ -76,7 +78,7 @@ export function ThemesSettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   grid: {
     flexDirection: 'row',

@@ -34,7 +34,8 @@ import type {
   RecurrenceRule,
   VirtualLocation,
 } from '../../api/types';
-import { radius, spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { radius, spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import {
   getCalendarColor,
@@ -170,7 +171,8 @@ export function EventModal({
   onClose,
 }: EventModalProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const { locale, t } = useCalendarLocale();
   const timeFormat = useSettingsStore((s) => s.calendarTimeFormat);
   const timeLabelPattern = timePattern(timeFormat);
@@ -852,7 +854,8 @@ function Section({
   children: React.ReactNode;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
@@ -864,7 +867,7 @@ function Section({
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
   header: {

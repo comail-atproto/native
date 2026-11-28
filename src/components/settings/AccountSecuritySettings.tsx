@@ -8,7 +8,8 @@ import {
 import { SettingsSection, SettingItem, ToggleSwitch } from './settings-section';
 import Input from '../Input';
 import Button from '../Button';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { jmapClient } from '../../api/jmap-client';
 import {
@@ -50,7 +51,8 @@ import { generateTotpEnrolment, type TotpEnrolment } from '../../lib/totp';
 // servers.
 function ClientCertSection() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [certAlias, setCertAlias] = useState<string | null>(null);
   const [certBusy, setCertBusy] = useState(false);
@@ -132,7 +134,8 @@ function ClientCertSection() {
 // ── Password change ───────────────────────────────────────
 function PasswordChangeSection() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
@@ -243,7 +246,8 @@ function DisplayNameSection({ initial, onSaved }: { initial: string; onSaved: (n
 // ── Two-factor authentication ─────────────────────────────
 function TotpSection({ enabled, onChanged }: { enabled: boolean; onChanged: () => void }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [enrolment, setEnrolment] = useState<TotpEnrolment | null>(null);
   const [disableOpen, setDisableOpen] = useState(false);
@@ -385,7 +389,8 @@ interface CredentialSectionProps {
 
 function CredentialSection({ icon: Icon, title, description, nameLabel, namePlaceholder, entries, onCreate, onRemove }: CredentialSectionProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState('');
@@ -531,7 +536,8 @@ function CredentialSection({ icon: Icon, title, description, nameLabel, namePlac
 // ── Email client (OAuth accounts) ─────────────────────────
 function EmailClientSection() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const username = jmapClient.username ?? '';
 
@@ -561,7 +567,8 @@ function PublicKeysSection({
   onChanged: () => Promise<void>;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [showAdd, setShowAdd] = useState(false);
   const [name, setName] = useState('');
@@ -705,7 +712,8 @@ function EncryptionSection({
   onChanged: () => Promise<void>;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [type, setType] = useState<EncryptionType>(info.type);
   const [keyId, setKeyId] = useState<string | null>(info.publicKeyId ?? keys[0]?.id ?? null);
@@ -839,7 +847,8 @@ function EncryptionSection({
 // ── Screen ────────────────────────────────────────────────
 export function AccountSecuritySettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const certSupported = isClientCertSupported();
   const isOAuth = jmapClient.usesBearerAuth;
 
@@ -971,7 +980,7 @@ export function AccountSecuritySettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { gap: spacing.xxxl },
     rowGap: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap', alignItems: 'center' },

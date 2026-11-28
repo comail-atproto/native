@@ -1,5 +1,9 @@
 import React from 'react';
 import type { Email as ParsedEmail } from 'postal-mime';
+import { toByteArray } from 'base64-js';
+import { parseEmailBlob } from '../../api/email';
+import { jmapClient } from '../../api/jmap-client';
+import type { ParsedMail } from '../../lib/space-mail/wire';
 import type { Attachment, Email } from '../../api/types';
 import { pickEmailBody } from '../../lib/email-body';
 import { fetchBlobBytes, bytesToBase64 } from '../../lib/email-export';
@@ -13,6 +17,9 @@ export interface ExtractedAttachment {
   type: string;
   size: number;
   bytes: Uint8Array;
+  embedded?: ParsedMail;
+  embeddedError?: 'invalid_mime';
+  source?: { blobId: string; offset: number; length: number };
 }
 
 export interface BodyOverrideState {
@@ -23,9 +30,10 @@ export interface BodyOverrideState {
   /** winmail.dat was unpacked (its chip is hidden). */
   tnefUnpacked: boolean;
   loading: boolean;
+  error: string | null;
 }
 
-const EMPTY: BodyOverrideState = { override: null, extracted: [], tnefUnpacked: false, loading: false };
+const EMPTY: BodyOverrideState = { override: null, extracted: [], tnefUnpacked: false, loading: false, error: null };
 const MAX_UNWRAP_BYTES = 25 * 1024 * 1024;
 
 function toBytes(content: ArrayBuffer | Uint8Array | string): Uint8Array {
@@ -72,7 +80,11 @@ export async function emlPreviewFromBytes(bytes: Uint8Array): Promise<EmlPreview
   return { subject: parsed.subject, from, date: parsed.date, html, text };
 }
 
-function unwrapParsed(parsed: ParsedEmail): UnwrappedMessage {
+type PreviewMessage = Pick<ParsedEmail, 'subject' | 'from' | 'date' | 'html' | 'text'> & {
+  attachments: (ParsedEmail['attachments'][number] & Pick<Attachment, 'embedded' | 'embeddedError'>)[];
+};
+
+function unwrapParsed(parsed: PreviewMessage): UnwrappedMessage {
   let html = parsed.html ?? null;
   const text = parsed.text ?? null;
   const attachments: ExtractedAttachment[] = [];
@@ -89,9 +101,37 @@ function unwrapParsed(parsed: ParsedEmail): UnwrappedMessage {
       type: att.mimeType || 'application/octet-stream',
       size: data.byteLength,
       bytes: data,
+      embedded: att.embedded, embeddedError: att.embeddedError,
     });
   }
   return { html, text, attachments };
+}
+
+export function embeddedMessageFromView(view: ParsedMail): EmlPreview & UnwrappedMessage {
+  const sender = view.from[0];
+  const parsed: PreviewMessage = { subject: view.subject, date: view.sentAt, html: view.html, text: view.text,
+    from: sender ? { address: sender.email, name: sender.name ?? '' } : undefined,
+    attachments: view.attachments.map(part => ({ filename: part.name ?? null, mimeType: part.type,
+      disposition: part.disposition, contentId: part.cid, content: toByteArray(part.content), embedded: part.embedded, embeddedError: part.embeddedError })) };
+  return { ...unwrapParsed(parsed), subject: parsed.subject, date: parsed.date,
+    from: sender ? `${sender.name ? `${sender.name} ` : ''}<${sender.email}>` : undefined };
+}
+
+export async function embeddedMessageFromBlob(blobId: string, accountId?: string): Promise<EmlPreview & UnwrappedMessage> {
+  const owner = jmapClient.snapshot();
+  const target = accountId ?? jmapClient.accountId;
+  const parsed = await parseEmailBlob(blobId, target);
+  const body = pickEmailBody(parsed);
+  const attachments = await Promise.all((parsed.attachments ?? []).map(async part => ({
+    filename: part.name ?? null, mimeType: part.type, disposition: part.disposition ?? 'attachment', contentId: part.cid,
+    content: await fetchBlobBytes(part.blobId, part.name, part.type, target), embedded: part.embedded, embeddedError: part.embeddedError,
+  })));
+  const current = jmapClient.snapshot();
+  if (current.credentials !== owner.credentials || current.accountId !== owner.accountId)
+    throw new Error('The active account changed. Reopen this screen.');
+  const sender = parsed.from?.[0];
+  return { ...unwrapParsed({ html: body.html ?? undefined, text: body.text ?? undefined, attachments }), subject: parsed.subject,
+    date: parsed.sentAt, from: sender ? `${sender.name ? `${sender.name} ` : ''}<${sender.email}>` : undefined };
 }
 
 /**
@@ -132,31 +172,32 @@ export function useBodyOverride(email: Email, jmapAccountId?: string): BodyOverr
           if (cancelled) return;
           const extracted = res.attachments.map((a) => ({
             name: a.name, type: a.mimeType, size: a.data.byteLength, bytes: a.data,
+            ...(jmapClient.comailAccount?.mailMode === 'pds' ? { source: { blobId: tnef.blobId, offset: a.offset, length: a.length } } : {}),
           }));
           const unpacked = !!(res.htmlBody || res.body || extracted.length);
           setState({
             override: bodyEmpty && (res.htmlBody || res.body) ? { html: res.htmlBody, text: res.body } : null,
             extracted,
             tnefUnpacked: unpacked,
-            loading: false,
+            loading: false, error: null,
           });
           return;
         }
         if (rfc822) {
           if ((rfc822.size ?? 0) > MAX_UNWRAP_BYTES) throw new Error('embedded message too large');
-          const bytes = await fetchBlobBytes(rfc822.blobId, rfc822.name, rfc822.type, jmapAccountId);
-          const res = await unwrapEmbeddedMessage(bytes);
+          if (rfc822.embeddedError) throw new Error('This attached message cannot be displayed. Its original source is still available.');
+          const res = rfc822.embedded ? embeddedMessageFromView(rfc822.embedded) : await embeddedMessageFromBlob(rfc822.blobId, jmapAccountId);
           if (cancelled) return;
           setState({
             override: res.html || res.text ? { html: res.html, text: res.text } : null,
             extracted: res.attachments,
             tnefUnpacked: false,
-            loading: false,
+            loading: false, error: null,
           });
         }
       } catch (err) {
         console.warn('[reader] body unwrap failed', err);
-        if (!cancelled) setState(EMPTY);
+        if (!cancelled) setState({ ...EMPTY, error: bodyEmpty ? err instanceof Error ? err.message : 'This message cannot be displayed.' : null });
       }
     })();
     return () => { cancelled = true; };

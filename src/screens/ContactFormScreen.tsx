@@ -28,7 +28,8 @@ import {
 import { splitMailbox } from '../lib/rfc5322-mailbox';
 import Dialog from '../components/Dialog';
 import ContactPickerSheet from '../components/contacts/ContactPickerSheet';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 import { useLocaleStore, type TranslateFn } from '../stores/locale-store';
 import { MODAL_ORIENTATIONS } from '../lib/modal-orientations';
@@ -579,7 +580,8 @@ function Pills({
   onChange: (v: string) => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <View style={styles.pillRow}>
       {options.map((o) => {
@@ -611,7 +613,8 @@ function Section({
   defaultOpen?: boolean;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const [open, setOpen] = React.useState(defaultOpen);
   const isOpen = collapsible ? open : true;
 
@@ -639,7 +642,8 @@ function Section({
 
 function Field({ label, children }: { label?: string; children: React.ReactNode }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <View style={styles.field}>
       {!!label && <Text style={styles.fieldLabel}>{label}</Text>}
@@ -655,7 +659,8 @@ function RemovableRow({
   children: React.ReactNode;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   return (
     <View style={styles.removableRow}>
@@ -675,7 +680,8 @@ function RemovableRow({
 
 function AddButton({ onPress, label }: { onPress: () => void; label: string }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Pressable
       onPress={onPress}
@@ -690,7 +696,8 @@ function AddButton({ onPress, label }: { onPress: () => void; label: string }) {
 
 export default function ContactFormScreen() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const t = useLocaleStore((s) => s.t);
@@ -1907,7 +1914,7 @@ function formatDateAsISO(d: Date): string {
   return `${y}-${m}-${da}`;
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     scrollContent: {
@@ -2080,7 +2087,7 @@ function makeStyles(c: ThemePalette) {
     },
 
     pickerOverlay: {
-      ...StyleSheet.absoluteFillObject,
+      ...StyleSheet.absoluteFill,
       backgroundColor: 'rgba(0,0,0,0.5)',
     },
     pickerSheet: {

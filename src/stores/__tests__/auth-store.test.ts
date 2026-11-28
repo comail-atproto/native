@@ -35,6 +35,8 @@ vi.mock('../../lib/push-notifications', () => ({
   teardownPushNotificationsForAccount: vi.fn(async () => undefined),
 }));
 
+vi.mock('../../lib/handle-typeahead', async original => ({ ...await original<typeof import('../../lib/handle-typeahead')>(), getBlueskyProfile: vi.fn(async () => undefined) }));
+import { getBlueskyProfile } from '../../lib/handle-typeahead';
 import { jmapClient } from '../../api/jmap-client';
 import { useAuthStore, HYDRATION_TIMEOUT_MS } from '../auth-store';
 import { useAccountStore } from '../account-store';
@@ -60,6 +62,7 @@ function resetAccountStore(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.assign(jmapClient, { comailAccount: undefined });
   resetAccountStore();
   useAuthStore.setState({
     isAuthenticated: false,
@@ -118,6 +121,17 @@ describe('auth-store', () => {
   });
 
   describe('logout', () => {
+    it('finishes signing out when the active registered account was the last account', async () => {
+      const id = useAccountStore.getState().addAccount({ serverUrl: 'https://inbox.comail.at', username: 'alice@comail.at',
+        displayName: 'Alice', email: 'alice@comail.at', isConnected: true, hasError: false, lastLoginAt: 1 });
+      useAuthStore.setState({ isAuthenticated: true, activeAccountId: id, serverUrl: 'https://inbox.comail.at', username: 'alice@comail.at' });
+      await useAuthStore.getState().logout();
+      expect(jmapClient.clearAccountCredentials).toHaveBeenCalledWith(id);
+      expect(useAccountStore.getState().accounts).toEqual([]);
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(useAuthStore.getState().activeAccountId).toBeNull();
+    });
+
     it('should reset all state when no other accounts remain', async () => {
       useAuthStore.setState({ isAuthenticated: true, serverUrl: 'x', username: 'y' });
       mockLogout.mockResolvedValue(undefined);
@@ -265,4 +279,18 @@ describe('auth-store', () => {
       expect(useAuthStore.getState().error).toBeNull();
     });
   });
+});
+
+it('does not hold sign-in open while the authenticated DID’s public profile loads', async () => {
+  let finish!: (profile: import('../../lib/handle-typeahead').HandleSuggestion) => void;
+  vi.mocked(getBlueskyProfile).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const comail = { inboxUrl: 'https://inbox.comail.at', did: 'did:plc:alice', groupwareEnabled: true, sessionToken: 'synthetic' };
+  Object.assign(jmapClient, { comailAccount: comail });
+  mockConnect.mockResolvedValue({ apiUrl: 'https://inbox.comail.at/jmap/' });
+  await useAuthStore.getState().login(comail.inboxUrl, 'alice@comail.at', 'synthetic', { comail });
+  expect(useAuthStore.getState().isAuthenticated).toBe(true);
+  expect(getBlueskyProfile).toHaveBeenCalledWith(comail.did);
+  finish({ did: comail.did, handle: 'alice.example.test', avatar: 'https://cdn.bsky.app/img/avatar/plain/did:plc:alice/photo@jpeg' });
+  await Promise.resolve();
+  expect(useAccountStore.getState().accounts[0].profile?.handle).toBe('alice.example.test');
 });

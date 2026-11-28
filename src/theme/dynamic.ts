@@ -5,9 +5,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, AppState } from 'react-native';
+import { useFonts } from 'expo-font';
+import { COMAIL_FONTS } from './comail-fonts';
+import { getAppTheme } from './comail-themes';
+import { useThemeId } from './colors';
 import { motionAllowed } from '../lib/comail-particles';
 import { useSettingsStore } from '../stores/settings-store';
-import { typography as baseTypography, spacing as baseSpacing } from './tokens';
+import { typography as baseTypography, spacing as baseSpacing, type Typography } from './tokens';
 
 export type FontScale = 'small' | 'medium' | 'large';
 export type DensityKind = 'extra-compact' | 'compact' | 'regular' | 'comfortable';
@@ -36,7 +40,7 @@ const ROW_GAP: Record<DensityKind, number> = {
 };
 
 function scaleStyle(
-  style: { fontFamily: string; fontSize: number; lineHeight: number; fontWeight: '400' | '500' | '600' | '700' },
+  style: { fontFamily?: string; fontSize: number; lineHeight: number; fontWeight: '400' | '500' | '600' | '700' },
   factor: number,
 ) {
   return {
@@ -46,27 +50,30 @@ function scaleStyle(
   };
 }
 
-export function useTypography() {
+export function useTypography(): Typography {
   const fontSize = useSettingsStore((s) => s.fontSize);
+  const theme = getAppTheme(useThemeId());
+  const [fontsLoaded] = useFonts(COMAIL_FONTS);
+  const selectedTypography = fontsLoaded ? theme.typography ?? baseTypography : baseTypography;
   return useMemo(() => {
     const f = FONT_SCALE[fontSize] ?? 1;
-    if (f === 1) return baseTypography;
+    if (f === 1) return selectedTypography;
     return {
-      h1: scaleStyle(baseTypography.h1, f),
-      h2: scaleStyle(baseTypography.h2, f),
-      h3: scaleStyle(baseTypography.h3, f),
-      body: scaleStyle(baseTypography.body, f),
-      bodyMedium: scaleStyle(baseTypography.bodyMedium, f),
-      bodySemibold: scaleStyle(baseTypography.bodySemibold, f),
-      bodyBold: scaleStyle(baseTypography.bodyBold, f),
-      base: scaleStyle(baseTypography.base, f),
-      baseMedium: scaleStyle(baseTypography.baseMedium, f),
-      caption: scaleStyle(baseTypography.caption, f),
-      captionMedium: scaleStyle(baseTypography.captionMedium, f),
-      small: scaleStyle(baseTypography.small, f),
-      tabLabel: scaleStyle(baseTypography.tabLabel, f),
+      h1: scaleStyle(selectedTypography.h1, f),
+      h2: scaleStyle(selectedTypography.h2, f),
+      h3: scaleStyle(selectedTypography.h3, f),
+      body: scaleStyle(selectedTypography.body, f),
+      bodyMedium: scaleStyle(selectedTypography.bodyMedium, f),
+      bodySemibold: scaleStyle(selectedTypography.bodySemibold, f),
+      bodyBold: scaleStyle(selectedTypography.bodyBold, f),
+      base: scaleStyle(selectedTypography.base, f),
+      baseMedium: scaleStyle(selectedTypography.baseMedium, f),
+      caption: scaleStyle(selectedTypography.caption, f),
+      captionMedium: scaleStyle(selectedTypography.captionMedium, f),
+      small: scaleStyle(selectedTypography.small, f),
+      tabLabel: scaleStyle(selectedTypography.tabLabel, f),
     };
-  }, [fontSize]);
+  }, [fontSize, selectedTypography]);
 }
 
 export function useDensity() {

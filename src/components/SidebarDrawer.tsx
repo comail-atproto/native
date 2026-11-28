@@ -1,3 +1,4 @@
+import SenderAvatar from './SenderAvatar';
 import React from 'react';
 import {
   View, Text, StyleSheet, Pressable, ScrollView, Modal, TextInput, Alert,
@@ -12,9 +13,9 @@ import {
   CheckCheck, Eraser, FolderPlus, Pencil, AlertTriangle, UserMinus,
   type AppIcon,
 } from './icons';
-import { spacing, radius, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../theme/tokens';
 import { useColors } from '../theme/colors';
-import { useAnimDuration } from '../theme/dynamic';
+import { useAnimDuration, useTypography } from '../theme/dynamic';
 import { useEmailStore, spannedAccounts } from '../stores/email-store';
 import { useAuthStore } from '../stores/auth-store';
 import { useAccountStore } from '../stores/account-store';
@@ -123,7 +124,8 @@ function RowCounts({ unread, total, showTotal, onPressUnread }: {
   onPressUnread?: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   if (unread === 0 && (total === 0 || !showTotal)) return null;
   return (
@@ -168,7 +170,8 @@ function SidebarRow({
   hasChildren, isExpanded, onPress, onLongPress, onToggleExpand, onPressUnread,
 }: SidebarRowProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const leftPad = ROW_PX_BASE + depth * INDENT_STEP;
   return (
@@ -231,7 +234,8 @@ interface SheetAction {
 
 function ActionSheet({ title, actions, onClose }: { title: string; actions: SheetAction[]; onClose: () => void }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Modal supportedOrientations={MODAL_ORIENTATIONS} visible transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <Pressable style={styles.sheetOverlay} onPress={onClose} />
@@ -265,7 +269,8 @@ function NamePrompt({ title, message, initial, confirmLabel, onSubmit, onClose }
   onClose: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [value, setValue] = React.useState(initial ?? '');
   const submit = () => {
@@ -312,7 +317,8 @@ interface SidebarDrawerProps {
 
 export default function SidebarDrawer({ visible, onClose, docked = false }: SidebarDrawerProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const mailboxes = useEmailStore((s) => s.mailboxes);
   const accountSnapshots = useEmailStore((s) => s.accountSnapshots);
@@ -715,6 +721,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
     }
   }, [visible, runOpen, slideX, overlayOpacity, closeDuration]);
 
+  const accountProfile = accounts.find(account => account.id === activeAccountId)?.profile;
   const accountEmail = username || '';
   const initials = React.useMemo(
     () => getAccountInitials('', accountEmail),
@@ -772,7 +779,7 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
             style={({ pressed }) => [styles.account, pressed && styles.accountPressed]}
           >
             <View style={[styles.accountAvatar, { backgroundColor: avatarBg }]}>
-              <Text style={styles.accountAvatarText}>{initials}</Text>
+              {accountProfile?.avatar ? <SenderAvatar name={accountProfile.displayName || accountProfile.handle} photoUri={accountProfile.avatar} size={36} /> : <Text style={styles.accountAvatarText}>{initials}</Text>}
             </View>
             <View style={styles.accountInfo}>
               <Text style={styles.accountName} numberOfLines={1}>{username || t('settings.account.title', 'Account')}</Text>
@@ -822,9 +829,9 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
                   >
                     <View style={styles.accountMenuAvatarWrap}>
                       <View style={[styles.accountMenuAvatar, { backgroundColor: acc.avatarColor }]}>
-                        <Text style={styles.accountMenuAvatarText}>
+                        {acc.profile?.avatar ? <SenderAvatar name={acc.profile.displayName || acc.profile.handle} photoUri={acc.profile.avatar} size={36} /> : <Text style={styles.accountMenuAvatarText}>
                           {getAccountInitials(acc.displayName, acc.email || acc.username)}
-                        </Text>
+                        </Text>}
                       </View>
                       {isActive && (
                         <View style={styles.accountMenuCheckBadge}>
@@ -1205,10 +1212,10 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
 /** Width of the permanent sidebar (the webmail's default sidebar is 256 px). */
 export const DOCKED_WIDTH = 272;
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   overlayPress: { flex: 1 },
@@ -1489,7 +1496,7 @@ function makeStyles(c: ThemePalette) {
 
   // Long-press action sheet / name prompt
   sheetOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
   sheet: {

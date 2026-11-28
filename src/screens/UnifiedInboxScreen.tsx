@@ -28,7 +28,7 @@ import { prefetchMessage, rememberRows } from '../lib/email-detail-cache';
 import { isPermanentDelete, confirmPermanentDelete } from '../lib/delete-confirm';
 import { onStateChangeType } from '../lib/state-change-bus';
 import { createUnifiedReloadTracker } from '../lib/unified-reload';
-import { spacing, typography, componentSizes, radius, type ThemePalette } from '../theme/tokens';
+import { spacing, type Typography, componentSizes, radius, type ThemePalette } from '../theme/tokens';
 import { useColors } from '../theme/colors';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'UnifiedInbox'>;
@@ -49,10 +49,10 @@ function rowKey(e: UnifiedEmail): string {
 
 export default function UnifiedInboxScreen({ navigation, route }: Props) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const insets = useSafeAreaInsets();
-  const dyn = useTypography();
   const density = useDensity();
   const showPreview = useSettingsStore((s) => s.showPreview);
   const role: UnifiedRole = route.params?.role ?? 'inbox';
@@ -352,14 +352,14 @@ export default function UnifiedInboxScreen({ navigation, route }: Props) {
           </View>}
           <View style={styles.content}>
             <View style={styles.line}>
-              <Text style={[styles.sender, dyn.bodyMedium, unread && styles.bold]} numberOfLines={1}>
+              <Text style={[styles.sender, typography.bodyMedium, unread && styles.bold]} numberOfLines={1}>
                 {senderName(item, showRecipient, t('email_viewer.unknown_sender', 'Unknown'))}
               </Text>
               {starred && <Star size={12} color={c.starred} fill={c.starred} />}
               {item.hasAttachment && <Paperclip size={12} color={c.textMuted} />}
-              <Text style={[styles.time, dyn.caption]}>{formatListDate(item.receivedAt, { dateFormat, timeFormat, locale, t })}</Text>
+              <Text style={[styles.time, typography.caption]}>{formatListDate(item.receivedAt, { dateFormat, timeFormat, locale, t })}</Text>
             </View>
-            <Text style={[styles.subject, dyn.body, unread && styles.bold]} numberOfLines={1}>
+            <Text style={[styles.subject, typography.body, unread && styles.bold]} numberOfLines={1}>
               {singleLine(item.subject) || t('email_viewer.no_subject', '(No Subject)')}
             </Text>
             <View style={styles.line}>
@@ -384,7 +384,7 @@ export default function UnifiedInboxScreen({ navigation, route }: Props) {
             </View>
             {/* Same settings as the folder list: preview on/off, density, text size. */}
             {item.preview && showPreview && density.showPreview ? (
-              <Text style={[styles.preview, dyn.body]} numberOfLines={2}>{singleLine(item.preview)}</Text>
+              <Text style={[styles.preview, typography.body]} numberOfLines={2}>{singleLine(item.preview)}</Text>
             ) : null}
           </View>
         </Pressable>
@@ -548,7 +548,7 @@ export default function UnifiedInboxScreen({ navigation, route }: Props) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: c.background },
     header: {

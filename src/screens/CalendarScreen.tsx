@@ -1,4 +1,5 @@
 import React from 'react';
+import { useServiceRefresh } from '../lib/use-service-refresh';
 import {
   Alert,
   AppState,
@@ -37,7 +38,8 @@ import {
 } from 'date-fns';
 import { useCalendarLocale } from '../lib/calendar-locale';
 import { displayNow } from '../lib/calendar-timezone';
-import { spacing, radius, typography, type ThemePalette } from '../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../theme/tokens';
+import { useTypography } from '../theme/dynamic';
 import { useColors } from '../theme/colors';
 import { useCalendarStore } from '../stores/calendar-store';
 import { useSettingsStore } from '../stores/settings-store';
@@ -150,7 +152,8 @@ function headerTitle(date: Date, locale: Locale): string {
 
 export default function CalendarScreen() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const currentUserEmails = useUserCalendarAddresses();
   const { locale } = useCalendarLocale();
@@ -279,14 +282,18 @@ export default function CalendarScreen() {
   const taskOnlyCalendarIds = useCalendarStore((s) => s.taskOnlyCalendarIds);
   const hiddenCalendarIds = useCalendarStore((s) => s.hiddenCalendarIds);
   const loading = useCalendarStore((s) => s.loading);
-  const error = useCalendarStore((s) => s.error);
+  const sourceLoading = useCalendarStore((s) => s.sourceLoading);
+  const calendarError = useCalendarStore((s) => s.error);
+  const sourceError = useCalendarStore((s) => s.sourceError);
+  const error = calendarError ?? sourceError;
   const storeEvents = useCalendarStore((s) => s.events);
   const loadedRange = useCalendarStore((s) => s.loadedRange);
+  const partialLoadedRange = useCalendarStore((s) => s.partialLoadedRange);
   // The days of the window whose events are in (the agenda lists no day it
   // hasn't fetched).
   const loadedWindow = React.useMemo(
-    () => loadedPartOfWindow(scrollWindow, loadedRange?.after, loadedRange?.before),
-    [scrollWindow, loadedRange],
+    () => loadedPartOfWindow(scrollWindow, (partialLoadedRange ?? loadedRange)?.after, (partialLoadedRange ?? loadedRange)?.before),
+    [scrollWindow, loadedRange, partialLoadedRange],
   );
 
   // The birthday calendar is a client-side virtual calendar: its events are
@@ -421,11 +428,18 @@ export default function CalendarScreen() {
 
   React.useEffect(() => {
     void hydrate();
-    void fetchCalendarsAction();
     // Reminders already sync from launch; opening the calendar may also ask
     // for notification permission.
     startCalendarNotificationSync({ askPermission: true });
-  }, [hydrate, fetchCalendarsAction]);
+  }, [hydrate]);
+
+  useServiceRefresh(React.useCallback(async () => {
+    const session = jmapClient.currentSession;
+    if (!await fetchCalendarsAction() || jmapClient.currentSession !== session) return false;
+    await refresh();
+    const state = useCalendarStore.getState();
+    return state.error === null && state.sourceError === null;
+  }, [fetchCalendarsAction, refresh]));
 
   // Refresh iCal subscriptions whose interval elapsed: on mount and whenever
   // the app returns to the foreground (like the webmail's periodic refresh).
@@ -610,7 +624,7 @@ export default function CalendarScreen() {
   // read-only targets everywhere (#762).
   const subscriptions = useCalendarSubscriptionsStore((s) => s.subscriptions);
   const isSubscriptionCalendar = React.useCallback(
-    (calendarId: string) => subscriptions.some((s) => s.calendarId === calendarId),
+    (calendarId: string) => calendarId.startsWith('atmo:') || subscriptions.some((s) => s.calendarId === calendarId),
     [subscriptions],
   );
 
@@ -1103,11 +1117,20 @@ export default function CalendarScreen() {
       {error && (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{error}</Text>
-          <ComailServiceAccess service="calendar" onAuthorized={async () => {
+          {calendarError && <ComailServiceAccess service="calendar" onAuthorized={async () => {
             useCalendarStore.setState({ error: null });
             await fetchCalendarsAction();
             await refresh();
-          }} />
+          }} />}
+        </View>
+      )}
+
+      {(loading || sourceLoading) && (
+        <View style={styles.loadingStatus} pointerEvents="none">
+          <ActivityIndicator size="small" color={c.textMuted} />
+          <Text accessibilityLiveRegion="polite" style={{ ...typography.caption, color: c.textMuted }}>
+            {sourceLoading ? t('calendar.loading_atmosphere', 'Loading Atmosphere…') : t('calendar.loading_events', 'Loading events…')}
+          </Text>
         </View>
       )}
 
@@ -1207,12 +1230,6 @@ export default function CalendarScreen() {
             onSelectEvent={handleSelectEvent}
             onCreateAt={openCreate}
           />
-        )}
-
-        {loading && (
-          <View style={styles.loadingBadge} pointerEvents="none">
-            <ActivityIndicator size="small" color={c.textMuted} />
-          </View>
         )}
       </View>
 
@@ -1345,7 +1362,7 @@ export default function CalendarScreen() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
 
@@ -1395,7 +1412,6 @@ function makeStyles(c: ThemePalette) {
 
   content: { flex: 1 },
 
-  // Loading shows as a small spinner over the view's top corner.
-  loadingBadge: { position: 'absolute', top: spacing.xs, right: spacing.md },
+  loadingStatus: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, paddingVertical: spacing.xs, paddingHorizontal: spacing.lg },
   });
 }

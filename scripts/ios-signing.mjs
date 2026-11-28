@@ -45,6 +45,11 @@ function run(command, args, input) {
   }
 }
 
+export function decodeProfile(data, keychain) {
+  // CMS decoding imports signer certificates into the selected keychain.
+  return run('/usr/bin/security', ['cms', '-D', '-k', keychain], data);
+}
+
 function install(stateDir) {
   fs.mkdirSync(stateDir, { mode: 0o700 });
   const keychain = path.join(stateDir, 'build.keychain-db');
@@ -82,7 +87,7 @@ function install(stateDir) {
   fs.writeFileSync(path.join(keyDir, `AuthKey_${keyId}.p8`), Buffer.from(process.env.ASC_KEY_BASE64, 'base64'), { mode: 0o600 });
 
   const data = Buffer.from(process.env.PROFILE_BASE64, 'base64');
-  const profile = run('/usr/bin/security', ['cms', '-D'], data);
+  const profile = decodeProfile(data, keychain);
   const field = name => run('/usr/bin/plutil', ['-extract', name, 'raw', '-'], profile).trim();
   const uuid = field('UUID');
   if (!/^[A-Fa-f0-9-]+$/.test(uuid)) throw new Error('Invalid provisioning profile UUID.');

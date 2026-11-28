@@ -1,4 +1,5 @@
 import { abortAfter } from '../lib/abort-timeout';
+import { COMAIL_CLIENT_VERSION, COMAIL_UPDATE_REQUIRED_MESSAGE } from '../lib/comail-client-version';
 import type { ComailAccount } from '../lib/comail-config';
 import { COMAIL_INBOX_URL } from '../lib/comail-config';
 import { secureFetch } from '../lib/client-cert';
@@ -34,7 +35,7 @@ export async function comailFetch(
   if (!account.groupwareEnabled && /^\/(calendar|contacts|files)\//.test(path))
     throw new Error('Groupware is not enabled for this Comail account.');
   if (
-    !/^\/(calendar|contacts|files|app-passwords|access-approvals)(\/[A-Za-z0-9_-]+)*$/.test(
+    !/^\/(calendar|contacts|files|mail|app-passwords|access-approvals)(\/[A-Za-z0-9_-]+)*$/.test(
       path,
     ) ||
     path.includes('..')
@@ -51,6 +52,8 @@ export async function comailFetch(
         ...init?.headers,
         Authorization: authHeader,
         'X-Comail-Native-Session': account.sessionToken,
+        'X-Comail-Mail-Protocol': '1',
+        'X-Comail-Client-Version': COMAIL_CLIENT_VERSION,
         Accept: 'application/json',
       },
       signal: init?.signal ?? abortAfter(30_000),
@@ -64,7 +67,8 @@ export async function comailFetch(
     const problem = body && typeof body === 'object' ? body as Record<string, unknown> : {};
     const code = typeof problem.error === 'string' ? problem.error : 'unavailable';
     let message = `Comail service request failed (${response.status}).`;
-    if (response.status === 401) message = 'Your Comail session expired. Sign in again.';
+    if (response.status === 403 && code === 'client_update_required') message = COMAIL_UPDATE_REQUIRED_MESSAGE;
+    else if (response.status === 401) message = 'Your Comail session expired. Sign in again.';
     else if (response.status === 409 && code === 'authorization_required' && /^\/(calendar|contacts|files)\//.test(path))
       message = 'Sign in with Atmosphere to update access to Calendar, Contacts and Files.';
     else if (response.status === 404 && code === 'not_configured' && path.startsWith('/contacts/'))

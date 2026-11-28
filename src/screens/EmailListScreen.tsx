@@ -1,6 +1,6 @@
 import ComailEmptyArtwork from '../components/ComailEmptyArtwork';
 import React from 'react';
-import { View, Text, StyleSheet, FlatList, Pressable, TextInput, Image, ActivityIndicator, Modal, Platform, ScrollView, TouchableWithoutFeedback, Alert } from 'react-native';
+import { View, Text, StyleSheet, FlatList, Pressable, TextInput, ActivityIndicator, Modal, Platform, ScrollView, TouchableWithoutFeedback, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -12,8 +12,9 @@ import {
 } from '../components/icons';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { spacing, radius, typography, componentSizes, mix, type ThemePalette } from '../theme/tokens';
-import { useColors, useResolvedTheme } from '../theme/colors';
+import { spacing, radius, type Typography, componentSizes, mix, type ThemePalette } from '../theme/tokens';
+import { useColors } from '../theme/colors';
+import ComailArtwork from '../components/ComailArtwork';
 import { useTypography, useDensity } from '../theme/dynamic';
 import SidebarDrawer from '../components/SidebarDrawer';
 import SenderAvatar from '../components/SenderAvatar';
@@ -130,8 +131,8 @@ const EmailRow = React.memo(function EmailRow({
   onOpenAttachment?: (email: Email, attachment: Attachment) => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
-  const dyn = useTypography();
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const density = useDensity();
   // Read the date-rendering prefs here so each row re-renders when they change.
   const dateFormat = useSettingsStore((s) => s.dateFormat);
@@ -209,7 +210,7 @@ const EmailRow = React.memo(function EmailRow({
         {/* Row 1: Sender + indicators + time */}
         <View style={styles.emailHeaderRow}>
           <View style={styles.senderRow}>
-            <Text style={[styles.emailFrom, dyn.bodyMedium, unread && styles.textUnread]} numberOfLines={1}>
+            <Text style={[styles.emailFrom, typography.bodyMedium, unread && styles.textUnread]} numberOfLines={1}>
               {senderName}
             </Text>
             {pinned && (
@@ -234,13 +235,13 @@ const EmailRow = React.memo(function EmailRow({
                 <Text style={styles.threadBadgeText}>{threadCount}</Text>
               </View>
             )}
-            <Text style={[styles.emailDate, dyn.caption]}>{formatListDate(item.receivedAt, { dateFormat, timeFormat, locale, t: tr })}</Text>
+            <Text style={[styles.emailDate, typography.caption]}>{formatListDate(item.receivedAt, { dateFormat, timeFormat, locale, t: tr })}</Text>
           </View>
         </View>
 
         {/* Row 2: Subject + tag pills */}
         <View style={styles.subjectRow}>
-          <Text style={[styles.emailSubject, dyn.body, unread && styles.textBold]} numberOfLines={1}>
+          <Text style={[styles.emailSubject, typography.body, unread && styles.textBold]} numberOfLines={1}>
             {singleLine(item.subject) || tr('email_viewer.no_subject', '(No Subject)')}
           </Text>
           {tags.slice(0, 3).map((tag) => (
@@ -256,7 +257,7 @@ const EmailRow = React.memo(function EmailRow({
 
         {/* Row 3: Preview - hidden in compact density modes regardless of toggle */}
         {showPreview && density.showPreview && (
-          <Text style={[styles.emailPreview, dyn.body]} numberOfLines={2}>
+          <Text style={[styles.emailPreview, typography.body]} numberOfLines={2}>
             {singleLine(item.preview)}
           </Text>
         )}
@@ -352,7 +353,8 @@ function DebouncedFilterInput({
 
 function EmailRowSeparator() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return <View style={styles.separator} />;
 }
 
@@ -361,9 +363,6 @@ const emailKeyExtractor = rowKeyOf;
 
 /** Height of the undo bar plus a gap, for lifting the compose button. */
 const UNDO_BAR_CLEARANCE = 60;
-
-const LOGO_ON_LIGHT = require('../../assets/logos/Bulwark Logo Dark.png');
-const LOGO_ON_DARK = require('../../assets/logos/Bulwark Logo White.png');
 
 interface EmailListScreenProps {
   onEmailPress?: (email: Email) => void;
@@ -381,13 +380,13 @@ export default function EmailListScreen({
   sidebarDocked = false,
 }: EmailListScreenProps) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   // The navigator's safe-area provider knows the insets on the first render;
   // the native SafeAreaView only learned them a few frames later on Fabric,
   // so the header first drew under the status bar and then jumped down.
   const insets = useSafeAreaInsets();
   const { t } = useLocaleStore();
-  const resolvedTheme = useResolvedTheme();
   // The undo bar floats over the list's bottom right on a phone (on a split
   // layout it sits over the reading pane instead).
   const { isSplit, shortHeight, widthClass } = useLayout();
@@ -1292,12 +1291,7 @@ export default function EmailListScreen({
               <Import size={20} color={c.textMuted} />
             )}
           </Pressable>
-          <Image
-            // The white logo vanished on the light header.
-            source={resolvedTheme === 'light' ? LOGO_ON_LIGHT : LOGO_ON_DARK}
-            style={styles.headerLogo}
-            resizeMode="contain"
-          />
+          <ComailArtwork kind="cammie" animate={false} style={styles.headerLogo} />
         </View>
       )}
 
@@ -1872,7 +1866,8 @@ function FilterChip({
   onPress?: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   return (
     <Pressable
@@ -1900,7 +1895,8 @@ function FilterChip({
 
 function ScopeChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   return (
     <Pressable
       onPress={onPress}
@@ -1925,7 +1921,8 @@ function TriToggle({
   onPress: () => void;
 }) {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const state =
     value === true ? 'on' : value === false ? 'off' : 'unset';
   return (
@@ -1953,7 +1950,7 @@ function TriToggle({
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
 

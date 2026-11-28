@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { SettingsSection } from './settings-section';
-import { spacing, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useLocaleStore } from '../../stores/locale-store';
 import { DEFAULT_RELAY_BASE_URL } from '../../lib/push-notifications';
@@ -18,7 +19,8 @@ function hostOf(url: string): string {
 /** Settings → About → Privacy: where the app keeps and sends data. */
 export function PrivacySettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
 
   const paragraph = (text: string) => <Text style={styles.paragraph}>{text}</Text>;
@@ -73,7 +75,7 @@ export function PrivacySettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     container: { gap: spacing.xxl },
     paragraph: { ...typography.body, color: c.text, paddingVertical: spacing.xs },

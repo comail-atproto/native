@@ -1,9 +1,12 @@
+import { getBlueskyProfile } from '../lib/handle-typeahead';
 import { create } from 'zustand';
+import { clearRescuedDrafts } from '../lib/compose-rescue';
 import { jmapClient, AuthenticationError, NetworkError, type ClientSnapshot } from '../api/jmap-client';
 import type { JMAPSession } from '../api/types';
 import { fetchAccountDisplayName, isStalwartSupported } from '../api/account-security';
 import { useAccountStore } from './account-store';
 import { useEmailStore } from './email-store';
+import { listComailFiles } from '../api/comail-files';
 import { useContactsStore } from './contacts-store';
 import { useCalendarStore } from './calendar-store';
 import { useSettingsStore } from './settings-store';
@@ -152,6 +155,7 @@ function refetchFeatureStores(): void {
     void emailStore.refreshEmails();
   }
   void useContactsStore.getState().fetchContacts();
+  if (jmapClient.comailAccount?.groupwareEnabled) void listComailFiles().catch(() => undefined);
   const calendarStore = useCalendarStore.getState();
   void calendarStore.fetchCalendars();
   // Refresh the event range cached from last session (if any) so recurring
@@ -217,12 +221,23 @@ async function revokeStoredRefreshToken(accountId: string): Promise<void> {
   }
 }
 
+async function syncComailProfile(accountId: string): Promise<void> {
+  const account = jmapClient.comailAccount;
+  if (!account) return;
+  const registry = useAccountStore.getState();
+  const known = registry.recentComailProfiles.find(profile => profile.did === account.did);
+  registry.rememberComailProfile(known ?? { did: account.did, handle: account.did }, accountId);
+  const profile = await getBlueskyProfile(account.did);
+  if (profile && jmapClient.comailAccount === account) registry.rememberComailProfile(profile, accountId);
+}
+
 // Refresh the registry's display name / address from the server (#900): the
 // primary identity first, then the Stalwart account's "Full name" when the
 // account advertises the extension. Read from x:AccountSettings, which every
 // user can read; x:Account/get is refused to everyone but admins. Fire-and-
 // forget; a failure keeps whatever the registry already had.
 async function syncAccountDisplayName(accountId: string): Promise<void> {
+  void syncComailProfile(accountId);
   try {
     const accountStore = useAccountStore.getState();
     const entry = accountStore.getAccountById(accountId);
@@ -393,7 +408,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ pendingTotpLogin: null });
       // Start on the folder list now rather than once the mail screen has
       // mounted; the screen joins this load.
-      void useEmailStore.getState().fetchMailboxes();
+      refetchFeatureStores();
       void syncAccountDisplayName(accountId);
       // Device sync (#34): drop a "sign in again" notice, resume a suspended account.
       void deviceSyncSignedIn(accountId);
@@ -597,6 +612,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await revokeStoredRefreshToken(currentId);
       await jmapClient.clearAccountCredentials(currentId);
       accountStore.removeAccount(currentId);
+      await clearRescuedDrafts(currentId).catch(error => console.warn('[auth] draft cleanup failed', error));
     } else {
       await jmapClient.logout();
     }
@@ -605,7 +621,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     clearAccountFeatureStores(currentId);
 
     // Switch to next remaining account, if any
-    const remaining = accountStore.accounts;
+    const remaining = useAccountStore.getState().accounts;
     if (remaining.length > 0) {
       const next = accountStore.getDefaultAccount() ?? remaining[0];
       try {
@@ -642,6 +658,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     clearAllFeatureStores();
 
     for (const id of ids) accountStore.removeAccount(id);
+    await Promise.all(ids.map(id => clearRescuedDrafts(id).catch(error => console.warn('[auth] draft cleanup failed', error))));
 
     set({
       isAuthenticated: false,
@@ -759,6 +776,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     useEmailStore.getState().removeAccount(accountId);
     clearViewerCaches();
     accountStore.removeAccount(accountId);
+    await clearRescuedDrafts(accountId).catch(error => console.warn('[auth] draft cleanup failed', error));
   },
 
   restoreSession: async () => {

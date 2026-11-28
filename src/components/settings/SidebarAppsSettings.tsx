@@ -5,7 +5,8 @@ import {
 } from '../icons';
 import { SettingsSection, SettingItem, ToggleSwitch } from './settings-section';
 import Button from '../Button';
-import { spacing, radius, typography, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 import { useSettingsStore, type SidebarApp } from '../../stores/settings-store';
 import { useLocaleStore } from '../../stores/locale-store';
@@ -13,7 +14,8 @@ import Badge from '../Badge';
 
 export function SidebarAppsSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const hydrated = useSettingsStore((s) => s.hydrated);
   const hydrate = useSettingsStore((s) => s.hydrate);
   const update = useSettingsStore((s) => s.updateSetting);
@@ -120,7 +122,8 @@ interface AppFormProps {
 
 function AppForm({ initial, onSave, onCancel }: AppFormProps) {
   const c = useColors();
-  const formStyles = React.useMemo(() => makeFormStyles(c), [c]);
+  const typography = useTypography();
+  const formStyles = React.useMemo(() => makeFormStyles(c, typography), [c, typography]);
   const t = useLocaleStore((s) => s.t);
   const [name, setName] = useState(initial?.name ?? '');
   const [url, setUrl] = useState(initial?.url ?? '');
@@ -202,7 +205,7 @@ function AppForm({ initial, onSave, onCancel }: AppFormProps) {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
   container: { gap: spacing.xxxl },
   emptyText: {
@@ -251,7 +254,7 @@ function makeStyles(c: ThemePalette) {
 });
 }
 
-function makeFormStyles(c: ThemePalette) {
+function makeFormStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     form: {
       gap: spacing.md,

@@ -17,12 +17,14 @@ import { contactsToVCard } from '../../lib/vcard';
 import { isGroup } from '../../lib/contact-utils';
 import { deviceSyncAvailable } from '../../device-sync/app/available';
 import { CONTACTS_AUTHORITY } from '../../device-sync/types';
-import { spacing, radius, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { spacing, radius, type Typography, componentSizes, type ThemePalette } from '../../theme/tokens';
+import { useTypography } from '../../theme/dynamic';
 import { useColors } from '../../theme/colors';
 
 export function ContactsSettings() {
   const c = useColors();
-  const styles = React.useMemo(() => makeStyles(c), [c]);
+  const typography = useTypography();
+  const styles = React.useMemo(() => makeStyles(c, typography), [c, typography]);
   const groupByLetter = useSettingsStore((s) => s.groupContactsByLetter);
   const setGroupByLetter = useSettingsStore((s) => s.setGroupContactsByLetter);
   const sortByLastName = useSettingsStore((s) => s.sortContactsByLastName);
@@ -410,7 +412,7 @@ export function ContactsSettings() {
   );
 }
 
-function makeStyles(c: ThemePalette) {
+function makeStyles(c: ThemePalette, typography: Typography) {
   return StyleSheet.create({
     bookRow: {
       flexDirection: 'row',
