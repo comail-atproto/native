@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   findReplyIdentityId, findDraftIdentityId, resolveReplyFrom, findComposeIdentityId, resolveReplyIdentity,
-  resolveComposeAccountEmail,
+  resolveComposeAccountEmail, comailSendIdentities, findComailIdentityId, assertComailSender,
 } from '../reply-identity';
 import type { Identity } from '../../api/types';
+import type { ComailInboxSummary } from '../../api/comail-account';
 
 const identities: Identity[] = [
   { id: 'main', name: 'Me', email: 'me@example.com', mayDelete: false },
@@ -21,7 +22,7 @@ describe('findReplyIdentityId', () => {
   });
 
   it('returns null when nothing matches', () => {
-    expect(findReplyIdentityId(identities, { to: [{ email: 'x@other.com' }] })).toBeNull();
+    expect(findReplyIdentityId(identities, { to: [{ email: 'x@example.net' }] })).toBeNull();
     expect(findReplyIdentityId([], { to: [{ email: 'me@example.com' }] })).toBeNull();
   });
 
@@ -97,7 +98,7 @@ describe('resolveReplyFrom', () => {
   });
 
   it('returns null for foreign domains', () => {
-    expect(resolveReplyFrom(identities, { to: [{ email: 'x@other.com' }] })).toBeNull();
+    expect(resolveReplyFrom(identities, { to: [{ email: 'x@example.net' }] })).toBeNull();
   });
 
   it('skips the catch-all in exact match mode but still matches identities', () => {
@@ -111,13 +112,13 @@ describe('resolveReplyIdentity', () => {
 
   it('sends from the own identity the message was delivered to, without the setting', () => {
     expect(resolveReplyIdentity(identities, {
-      from: { email: 'alice@other.com' },
+      from: { email: 'alice@example.net' },
       to: [{ email: 'info@example.com' }],
     }, { ownEmails, catchAll: false })).toEqual({ identityId: 'info' });
   });
 
   it('never rewrites From unless the catch-all is asked for', () => {
-    const original = { from: { email: 'alice@other.com' }, to: [{ email: 'sales@example.com', name: 'Sales' }] };
+    const original = { from: { email: 'alice@example.net' }, to: [{ email: 'sales@example.com', name: 'Sales' }] };
     expect(resolveReplyIdentity(identities, original, { ownEmails, catchAll: false })).toBeNull();
     expect(resolveReplyIdentity(identities, original, { ownEmails, catchAll: true })).toEqual({
       identityId: 'main', overrideEmail: 'sales@example.com', overrideName: 'Sales',
@@ -134,7 +135,7 @@ describe('resolveReplyIdentity', () => {
 
   it('returns null without identities or a match', () => {
     expect(resolveReplyIdentity([], { to: [{ email: 'info@example.com' }] }, { ownEmails, catchAll: true })).toBeNull();
-    expect(resolveReplyIdentity(identities, { to: [{ email: 'x@other.com' }] }, { ownEmails, catchAll: true })).toBeNull();
+    expect(resolveReplyIdentity(identities, { to: [{ email: 'x@example.net' }] }, { ownEmails, catchAll: true })).toBeNull();
   });
 });
 
@@ -164,5 +165,59 @@ describe('resolveComposeAccountEmail', () => {
     ];
     expect(findComposeIdentityId(ids, resolveComposeAccountEmail(mailboxes, 'owner-x:x-inbox'))).toBe('shared');
     expect(findComposeIdentityId(ids, resolveComposeAccountEmail(mailboxes, 'a-inbox'))).toBeNull();
+  });
+});
+
+const inboxSummary = (): ComailInboxSummary => ({
+  did: 'did:plc:alice', plan: { address: 'alice@example.test', plan: 'pro', status: 'active', domainLimit: 1 },
+  limits: { aliasesPerDomain: 25 }, usage: { domains: 1, addresses: 3 }, domains: [],
+  addresses: [
+    { address: 'alice@example.test', displayName: 'Alice', kind: 'primary', canReceive: true, canSend: true },
+    { address: 'team@custom.test', displayName: 'Team', kind: 'alias', canReceive: true, canSend: true },
+    { address: 'old@custom.test', displayName: '', kind: 'alias', canReceive: true, canSend: false },
+  ], defaultFrom: 'alice@example.test',
+});
+
+describe('Comail senders', () => {
+  it('uses the server default and keeps configured signatures', () => {
+    const summary = inboxSummary();
+    const list = comailSendIdentities(summary, summary.did, [{ id: 'existing', email: summary.defaultFrom, name: 'Alice', mayDelete: false, textSignature: 'Regards' }]);
+    expect(list.map(identity => identity.email)).toEqual(['alice@example.test', 'team@custom.test']);
+    expect(findComailIdentityId(list, summary.defaultFrom)).toBe('existing');
+    expect(list[0].textSignature).toBe('Regards');
+    expect(findComailIdentityId(list, 'removed@example.test')).toBeNull();
+  });
+  it('chooses an exact eligible reply alias, including Cc and Bcc', () => {
+    const summary = inboxSummary(); const list = comailSendIdentities(summary, summary.did);
+    for (const field of ['to', 'cc', 'bcc']) {
+      const id = findComailIdentityId(list, summary.defaultFrom, { [field]: [{ email: 'TEAM@custom.test' }] });
+      expect(list.find(identity => identity.id === id)?.email).toBe('team@custom.test');
+    }
+  });
+  it('falls back for receive-only, removed and unlisted catch-all or tagged aliases', () => {
+    const summary = inboxSummary(); const list = comailSendIdentities(summary, summary.did);
+    const defaultId = list[0].id;
+    for (const email of ['old@custom.test', 'removed@custom.test', 'team+unlisted@custom.test']) {
+      expect(findComailIdentityId(list, summary.defaultFrom, { to: [{ email }] })).toBe(defaultId);
+      expect(() => assertComailSender(summary, summary.did, email)).toThrow('From address');
+    }
+    summary.addresses = summary.addresses.filter(row => row.address !== 'team@custom.test');
+    expect(() => assertComailSender(summary, summary.did, 'team@custom.test')).toThrow('From address');
+  });
+  it('restores only eligible draft senders and never crosses accounts', () => {
+    const summary = inboxSummary(); const list = comailSendIdentities(summary, summary.did);
+    expect(findComailIdentityId(list, summary.defaultFrom, undefined, { email: 'old@custom.test' })).toBe(list[0].id);
+    expect(comailSendIdentities(summary, 'did:plc:bob')).toEqual([]);
+    expect(comailSendIdentities(null, summary.did)).toEqual([]);
+    expect(() => assertComailSender(summary, 'did:plc:bob', summary.defaultFrom)).toThrow();
+    expect(() => assertComailSender(null, summary.did, summary.defaultFrom)).toThrow();
+    expect(() => assertComailSender(summary, summary.did, 'TEAM@custom.test')).not.toThrow();
+  });
+  it('fails closed when offers disable sending or an address kind is unknown', () => {
+    const summary = inboxSummary();
+    summary.addresses.forEach(address => { address.canSend = false; });
+    expect(comailSendIdentities(summary, summary.did)).toEqual([]);
+    summary.addresses[0].canSend = true; summary.addresses[0].kind = 'unavailable';
+    expect(comailSendIdentities(summary, summary.did)).toEqual([]);
   });
 });

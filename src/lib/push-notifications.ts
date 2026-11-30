@@ -1097,14 +1097,9 @@ async function addPushAccountId(accountId: string): Promise<void> {
   }
 }
 
-// Push the subscription's expires forward when it's getting close to the
-// server's ceiling, and re-sync `types` / the delivery filter when they drift
-// from what this client wants (a subscription created by an older build still
-// listens to `Email`/`Mailbox`; device sync was turned on or off; a Junk
-// mailbox id can change under us). Returns false if the server rejects the
-// update, also with the mail types alone, which the caller treats as
-// "replace"; otherwise the emailPush map the update installed (null when it
-// left the filter alone).
+// Extend the subscription when its remaining time is below
+// SUBSCRIPTION_REFRESH_THRESHOLD_DAYS. Refresh the event types and
+// delivery filters if they differ from the client’s current settings.
 async function refreshSubscriptionExpires(
   sub: {
     id: string;

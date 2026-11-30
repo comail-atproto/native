@@ -1,18 +1,17 @@
-// Live updates from the JMAP EventSource (SSE), with the lifecycle the plain
-// `react-native-sse` EventSource lacks:
+// Live updates from the JMAP EventSource (SSE), wrapping `react-native-sse`
+// with connection management:
 //
 // - reconnect with back-off after a network error (the library only re-polls
-//   when the XHR reaches DONE with a status; a dropped socket - iOS
-//   suspension, Wi-Fi → cellular - fires `error` with status 0 and then
-//   nothing ever happens again);
-// - a fresh Authorization header on every (re)connect, and an immediate
+//   when the XHR reaches DONE with a status. A dropped socket - iOS
+//   suspension, Wi-Fi → cellular - fires `error` with status 0 and stops);
+// - a fresh Authorization header on every connect, and an immediate
 //   reconnect when the OAuth token rotates (the library reuses the headers it
-//   was constructed with, so after a refresh every retry sent the stale
-//   bearer: 401 → error → retry every 5 s forever);
+//   was constructed with);
 // - a 90 s ping watchdog and a periodic recycle so the accumulated
 //   `responseText` cannot grow without bound;
-// - fallback to polling when the stream is refused (proxy without SSE, TLS
-//   client certificate that XHR cannot present, repeated failures).
+// - fallback to polling when the stream is unavailable or refused (missing
+//   `eventSourceUrl`, TLS client certificate that XHR cannot present, proxy
+//   without SSE, or repeated failures).
 
 import { jmapClient, AuthenticationError } from './jmap-client';
 import { CAPABILITIES } from './types';
@@ -327,7 +326,7 @@ export async function startLiveUpdates(opts: LiveUpdatesOptions): Promise<LiveUp
       }
       if (status >= 400) {
         // The endpoint answered but refused the stream (proxy without SSE,
-        // rate limit, server error): don't hammer it.
+        // rate limit, server error): count double toward the failure limit.
         consecutiveFailures += 2;
         opts.onError?.(new Error(`Live updates stream refused: ${status}`));
         scheduleReconnect();

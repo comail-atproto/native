@@ -35,8 +35,8 @@ export function getContactDisplayName(contact: ContactCard): string {
   return '';
 }
 
-// Name used to order (and letter-group) the contact list. With `byLastName`
-// the surname leads ("Smith, Alice") so family members sit together (#963).
+// Name used to order and letter-group the contact list. With `byLastName`,
+// the surname leads ("Smith, Alice") so family members sit together.
 // Contacts without a structured surname fall back to the last word of
 // `name.full`; everything else (nickname, org, email) keeps the display name.
 // Same rules as the webmail's getContactSortName.
@@ -129,9 +129,9 @@ export function getContactInitials(contact: ContactCard): string {
   return getEmailInitials(getContactDisplayName(contact).trim(), email);
 }
 
-// Some JMAP servers (notably Stalwart, see webmail #307) emit photo data URIs
-// without a mediatype, like `data:base64,...` or `data:;base64,...`. Per
-// RFC 2397 the missing/empty mediatype defaults to `text/plain`, so RN's
+// Some JMAP servers (notably Stalwart) emit photo data URIs without a
+// mediatype, like `data:base64,...` or `data:;base64,...`. Per RFC 2397 the
+// missing or empty mediatype defaults to `text/plain`, so React Native's
 // Image cannot decode the bytes. Rewrite to include a mediatype.
 export function normalizeContactPhotoUri(uri: string, mediaType?: string): string {
   const mime = mediaType && mediaType.includes('/') ? mediaType : 'image/jpeg';

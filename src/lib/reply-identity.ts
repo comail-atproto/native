@@ -1,6 +1,7 @@
 // Identity selection for replies, drafts and new messages. Port of the
 // webmail's lib/reply-identity.ts.
 
+import type { ComailInboxSummary } from '../api/comail-account';
 import type { Identity } from '../api/types';
 import { isSelfSent } from './reply-recipients';
 
@@ -337,4 +338,50 @@ export function resolveReplyIdentity(
   }
 
   return opts.catchAll ? resolveReplyFrom(identities, recipients, opts.matchMode) : null;
+}
+
+export function comailSendIdentities(
+  summary: ComailInboxSummary | null,
+  did: string,
+  configured: Identity[] = [],
+): Identity[] {
+  if (!summary || summary.did !== did) return [];
+  return summary.addresses
+    .filter(address => address.canSend && ['primary', 'alias', 'reserved'].includes(address.kind))
+    .map(address => {
+      const existing = configured.find(identity => normalizeEmailAddress(identity.email) === normalizeEmailAddress(address.address));
+      return {
+        ...existing,
+        id: existing?.id ?? address.address,
+        email: address.address,
+        name: address.displayName || existing?.name || '',
+        mayDelete: false,
+      };
+    });
+}
+
+export function findComailIdentityId(
+  identities: Identity[],
+  defaultFrom: string,
+  recipients?: ReplyRecipients & { from?: ReplyRecipient | ReplyRecipient[] | null },
+  draftFrom?: ReplyRecipient | null,
+): string | null {
+  // Comail grants apply to exact addresses, including tags and catch-all mail.
+  const find = (email?: string | null) => email
+    ? identities.find(identity => normalizeEmailAddress(identity.email) === normalizeEmailAddress(email))?.id
+    : undefined;
+  if (draftFrom) return find(draftFrom.email) ?? find(defaultFrom) ?? null;
+  const from = Array.isArray(recipients?.from) ? recipients.from[0] : recipients?.from;
+  const senderId = find(from?.email);
+  if (senderId) return senderId;
+  for (const recipient of [...(recipients?.to ?? []), ...(recipients?.cc ?? []), ...(recipients?.bcc ?? [])]) {
+    const id = find(recipient.email);
+    if (id) return id;
+  }
+  return find(defaultFrom) ?? null;
+}
+
+export function assertComailSender(summary: ComailInboxSummary | null, did: string, email: string): void {
+  if (!comailSendIdentities(summary, did).some(identity => normalizeEmailAddress(identity.email) === normalizeEmailAddress(email)))
+    throw new Error('This From address is no longer available. Choose another address.');
 }

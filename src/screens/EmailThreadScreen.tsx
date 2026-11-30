@@ -152,8 +152,8 @@ function EmailViewer({ route, navigation, embedded = false, onActiveChange }: Pr
     threadId: route.params.threadId,
     emailIds: route.params.emailIds,
     // Only the list rows of the message's account: none when the open
-    // folder is another's, that account's rows of an "All folders" list or
-    // a tag view, whose ids repeat across accounts (#1082).
+    // folder is another's, or only that account's rows in an "All folders"
+    // list or a tag view, where ids can repeat across accounts.
     list: listRowsOfAccount(ownerAccountId),
     threading: !disableThreading,
   }).map((page) => (page.receivedAt ? page : peekRow(page.id, ownerAccountId) ?? page)));
@@ -350,9 +350,9 @@ function EmailViewer({ route, navigation, embedded = false, onActiveChange }: Pr
   }, [ownerAccountId]);
 
   // Mark read through the store (its list row and offline queue) only when
-  // the list holds the message's account, or its row in an "All folders"
-  // list or a tag view (#1082); the store would otherwise read the id as a
-  // row of the open folder's account (B3), so go to the server.
+  // the list holds the message's account or its row in an "All folders"
+  // list or a tag view. Otherwise patch the server directly so the store
+  // does not treat the id as a row of the open folder's account.
   const markSeen = React.useCallback(
     (id: string) => (listAccountId === ownerAccountId || listRowsOfAccount(ownerAccountId).some((e) => e.id === id)
       ? markRead(id, ownerAccountId)

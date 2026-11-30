@@ -1008,9 +1008,9 @@ export const useEmailStore = create<EmailState>()(
     // Swap to the new mailbox's cached view immediately. If there's no
     // snapshot, fall through to the offline cache as a second-best seed;
     // if that's also empty we render the empty-state, not a spinner over
-    // a blank list — better than the previous flash to "Loading…".
+    // a blank list.
     // With a search/filter active the search is kept and re-run in the new
-    // folder (#553), so the current results stay on screen until it lands.
+    // folder, so the current results stay on screen until it lands.
     let seededEmails: Email[] = browse ? incoming?.emails ?? [] : state.emails;
     let seededTotal = browse ? incoming?.total ?? 0 : state.totalEmails;
     const seededQueryState = browse ? incoming?.queryState : undefined;
@@ -2191,7 +2191,7 @@ async function crossAccountMove(targets: Email[], from: MailboxRef, to: MailboxR
 
 type SpanningAction = 'archive' | 'delete' | 'spam' | 'notSpam' | 'move';
 
-// Archive / delete / spam / move rows of a list that spans accounts (#1082).
+// Archive / delete / spam / move rows of a list that spans accounts.
 // Each row is filed into a folder of its own account (a group message can't
 // go to the user's Archive or Trash) and leaves every folder it is in: the
 // list is not one folder it could be taken out of. `move` goes to the picked

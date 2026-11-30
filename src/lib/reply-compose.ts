@@ -18,10 +18,10 @@ export function replyComposeParams(
   const from = source.from?.[0];
   if (!from && mode !== 'forward') return null;
   // Quote the HTML part when there is one so layout and inline images
-  // survive (#163). RFC 8621 §4.1.4: an HTML-only message exposes the same
-  // part in `textBody` and `htmlBody`, so the text part is only a real
-  // alternative when its partId differs - otherwise the composer would be
-  // handed raw HTML source (#649, native #46).
+  // survive. Include plain text only when `pickEmailBody` finds a distinct
+  // text part (or when there is no HTML), since an HTML-only message in
+  // RFC 8621 §4.1.4 exposes the same part in `textBody` and `htmlBody` and
+  // would otherwise hand raw HTML source to the composer.
   const picked = pickEmailBody(source);
   const quoteHtml = picked.html ?? undefined;
   const body = !quoteHtml || picked.text ? plainTextBody(source) : undefined;
@@ -32,6 +32,7 @@ export function replyComposeParams(
       from: from ?? { email: '' },
       to: source.to,
       cc: source.cc,
+      bcc: source.bcc,
       // RFC 5322: a reply goes to Reply-To when the sender set one.
       replyToAddresses: source.replyTo,
       subject: source.subject ?? '',

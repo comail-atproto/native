@@ -80,11 +80,11 @@ const ROLE_PRIORITY: Record<string, number> = {
 
 // Drop root-level folders whose name collides with an existing role mailbox
 // (e.g. a plain "Sent" folder when a role=sent mailbox already exists).
-// Mirrors the webmail's `deduplicateMailboxes`; kept minimal (single account
-// only). Only an *exact* (trimmed, case-insensitive) name collision counts:
-// substring matching silently hid legitimate user folders whose name merely
-// contained a role folder's name — "Old Inbox", "2025 Archive",
-// "Sent to Accounting" (GitHub #771).
+// Mirrors the webmail's `deduplicateMailboxes` for a single account.
+// Only an exact (trimmed, case-insensitive) name collision counts:
+// substring matching would hide legitimate user folders whose name merely
+// contains a role folder's name ("Old Inbox", "2025 Archive",
+// "Sent to Accounting").
 function deduplicate(mailboxes: Mailbox[]): Mailbox[] {
   const roles = mailboxes.filter((m) => m.role);
   const referencedParentIds = new Set<string>();
@@ -96,7 +96,7 @@ function deduplicate(mailboxes: Mailbox[]): Mailbox[] {
   for (const m of mailboxes) {
     if (m.role) { result.push(m); continue; }
     // Never deduplicate nested folders — removing one would orphan its
-    // children to the root (GitHub #118).
+    // children to the root.
     if (m.parentId) { result.push(m); continue; }
     const lower = m.name.trim().toLowerCase();
     const dup = roles.find((r) => r.name.trim().toLowerCase() === lower);

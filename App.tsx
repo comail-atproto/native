@@ -185,14 +185,13 @@ async function openDeepLink(link: DeepLink): Promise<void> {
   if (!opened) toast.error(useLocaleStore.getState().t('deep_link.open_failed', "Couldn't open this"));
 }
 
-// Toasts and the undo bar show on whichever stack screen is up, so a failure
-// that lands after leaving the screen it came from (a viewer action finishing
-// on the Unified Inbox or a contact) is still seen, and a reply held by the
-// undo-send delay can be undone from the viewer it was sent from. Every
-// screen carries the hosts, and only the focused one renders them, so
-// neither ever shows twice (the screen below the top one is kept live).
-// The composer gets no undo bar: its Undo would hand the open composer
-// another draft. A held send's bar shows on the screen below once it closes.
+// Every stack screen mounts ToastHost and UndoSnackbar, but only the focused
+// screen renders them so neither appears twice while underlying screens stay
+// mounted. That lets a toast or an undo-send bar follow the user across screens
+// (e.g. a viewer action failing after navigating away, or a delayed reply being
+// undone from the viewer). The composer omits the undo bar so tapping Undo
+// does not load another draft into the open composer. A held send's bar appears
+// on the screen below once the composer closes.
 function FocusedHosts({ undo }: { undo: boolean }) {
   if (!useIsFocused()) return null;
   return (
@@ -586,12 +585,11 @@ function AppContent() {
     };
   }, [isAuthenticated]);
 
-  // Sign-in links (`bulwarkmail://pair?…` from the webmail's Link Mobile App,
-  // `bulwarkmail://connect?…`) work signed out too, so unlike the links above
-  // they are listened for from launch. They are parked for the login screen
-  // (the signed-out one takes them as it mounts), marked as coming from
-  // outside the app: any page or app can fire one, so the login screen asks
-  // before it redeems or opens anything.
+  // Sign-in links (`bulwarkmail://pair?…` from webmail's Link Mobile App and
+  // `bulwarkmail://connect?…`) also work while signed out, so listen for them
+  // from launch. Accepted links are parked for the login screen and marked as
+  // external: because any webpage or app can trigger one, the login screen asks
+  // for confirmation before redeeming or opening anything.
   React.useEffect(() => {
     if (!initialSignInLinkRead) {
       initialSignInLinkRead = true;

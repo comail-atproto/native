@@ -231,8 +231,8 @@ export function useListRowAttachments(mailboxes: readonly Mailbox[], currentMail
   const openerRef = React.useRef<ListAttachmentOpenerHandle>(null);
 
   const loadAttachments = React.useCallback<LoadListAttachments>((email, onLoad) => {
-    // A row of an "All folders" list or a tag view lives in its own account,
-    // whatever folder is open (#1082, #1038).
+    // A row in an "All folders" list or a tag view lives in its own account,
+    // whatever folder is open.
     const accountId = email.jmapAccountId ? accountIdOfRow(email) : jmapAccountId;
     const scope = `${localAccountId ?? ''}\u0000${accountId ?? ''}`;
     return requestListAttachments(scope, async (ids) => {

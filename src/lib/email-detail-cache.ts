@@ -2,14 +2,10 @@
 // message again (or swiping back to it) paints its body at once instead of
 // waiting for the network.
 //
-// A body never changes once a message exists (RFC 8621 §4.1): only its
-// keywords and mailboxes do. So a copy held here is shown straight away and
-// revalidated in the background, and only when something may have changed:
-// the account's Email state moved on since the copy was read, or the list row
-// the viewer was opened from disagrees with it. Revalidating asks for just the
-// keywords and mailboxes. Concurrent loads of the same message or thread share
-// one request, which is what stops the pager's panes and a tap's prefetch from
-// fetching the same body twice.
+// The app can show a cached message body immediately. When the
+// account's Email state changes or the list row disagrees with the cache,
+// refresh only the mutable keywords and mailbox IDs. Concurrent loads
+// for the same cache key share one request.
 
 import { AppState } from 'react-native';
 import type { ParsedMail } from './space-mail/wire';

@@ -5,21 +5,19 @@ import { getDownloadUrl, uploadBlob, type UploadBlobOptions } from './blob';
 import { batched, requireMethodResult } from './jmap-result';
 import { decodeFileNodeName } from '../lib/filenode-name';
 
-// A FileNode is a folder (container) only when it has no blob content — the
-// server stores it with `file == null`. Sending a blobId/type/size on create
-// (as older builds did: type 'd' + an empty blob) makes a 0-byte FILE that
-// nothing can ever be parented under (#379). The webmail migrates those
-// legacy flat-named nodes into the real parentId hierarchy on load; this app
-// reads and writes only the real hierarchy.
+// A FileNode is a folder (container) only when it has no blob content. The
+// server stores it with `file == null`. Sending a blobId, type, or size on
+// create makes a 0-byte file that nothing can be parented under.
+// The webmail migrates legacy flat-named nodes into the real parentId
+// hierarchy on load. This app reads and writes only the real hierarchy.
 export function isFolder(node: Pick<FileNode, 'blobId'>): boolean {
   return node.blobId == null;
 }
 
-// Stalwart omits shareWith/myRights from FileNode/get unless they are
+// Stalwart omits shareWith and myRights from FileNode/get unless they are
 // requested explicitly, so the share sheet and indicators must name them here.
 // The modification timestamp is `modified` (RFC draft-ietf-jmap-filenode);
-// asking for a property the server doesn't know silently yields undefined,
-// which is how "updated" left every date blank (#700).
+// asking for an unknown property silently yields undefined.
 const FILE_NODE_PROPERTIES = [
   'id', 'parentId', 'name', 'type', 'blobId', 'size', 'created', 'modified',
   'shareWith', 'myRights',
@@ -99,19 +97,16 @@ const FILE_NODE_QUERY_PAGE = 5000;
 /** Safety bound on how many FileNode ids one listing pages through. */
 const FILE_NODE_MAX_IDS = 200_000;
 
-// Every raw FileNode of one account, files AND folders, to build the
+// Fetch every raw FileNode of one account, files and folders, to build the
 // hierarchy client-side from parentId links. Mirrors the webmail's
 // fetchAllFileNodes.
 //
-// This starts from FileNode/get with ids:null (return-all), NOT
-// FileNode/query: before Stalwart 0.16.6 the query returns leaf files only
-// and omits folder nodes, which made every folder invisible. But ids:null
-// stops at maxObjectsInGet (500 by default) and Stalwart gives no sign that
-// the list was cut, so larger accounts silently lost files and folders
-// (#1069). A full first page therefore counts as truncated: the remaining ids
-// come from paging FileNode/query and are fetched in /get-sized batches, and
-// parents that are still unknown afterwards (folders, on older Stalwart) are
-// fetched by id.
+// Start from FileNode/get with ids:null rather than FileNode/query: before
+// Stalwart 0.16.6, FileNode/query returns leaf files only and omits folder
+// nodes. Because ids:null stops at maxObjectsInGet (500 by default) without
+// indicating truncation, treat a full first page as truncated: page
+// FileNode/query for the remaining ids, fetch them in /get-sized batches,
+// and fetch any still-unknown parent ids (folders on older Stalwart) by id.
 async function fetchAllFileNodes(accountId: string): Promise<FileNode[]> {
   const using = fileUsing();
   const res = await jmapClient.request(

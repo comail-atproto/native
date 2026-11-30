@@ -48,7 +48,7 @@ import {
 import { useSendUndoStore } from '../stores/send-undo-store';
 import { toast } from '../stores/toast-store';
 import { type EmailTemplate } from '../stores/templates-store';
-import { getIdentities } from '../api/identity';
+import { useSendIdentities } from '../lib/use-send-identities';
 import {
   sendEmail, saveDraftVersion, destroyEmails, patchKeywordsForEmails, PrivateDeliveryOutcomeError, type OutgoingAttachment, type OutgoingEmail,
 } from '../api/email';
@@ -69,6 +69,7 @@ import {
 } from '../lib/recipients';
 import {
   findComposeIdentityId, findDraftIdentityId, resolveComposeAccountEmail, resolveReplyIdentity,
+  findComailIdentityId,
 } from '../lib/reply-identity';
 import { shouldBlockEditorRemoteImages } from '../lib/editor-html';
 import {
@@ -452,8 +453,9 @@ export default function ComposeScreen({ route, navigation }: Props) {
     [mailboxes],
   );
 
-  const [identities, setIdentities] = React.useState<Identity[]>([]);
-  const [identityError, setIdentityError] = React.useState<string | null>(null);
+  const { identities, ownEmails: identityEmails, inboxSummary, identityError, accountCurrent, checkSender, retryIdentities,
+    ownerAccountId, comailAccount: composeComailAccount } = useSendIdentities();
+  const inboxSenders = composeComailAccount && inboxSummary !== null;
   const [sending, setSending] = React.useState(false);
   const [selectedIdentityId, setSelectedIdentityId] = React.useState<string | null>(null);
   const [identitySheetOpen, setIdentitySheetOpen] = React.useState(false);
@@ -495,9 +497,9 @@ export default function ComposeScreen({ route, navigation }: Props) {
     for (const e of [active?.email, active?.username, jmapClient.username]) {
       if (e && e.includes('@')) out.add(e);
     }
-    for (const i of identities) if (i.email) out.add(i.email);
+    for (const email of identityEmails) if (email) out.add(email);
     return Array.from(out);
-  }, [identities]);
+  }, [identityEmails]);
 
   const replySource = React.useMemo<ReplySource | undefined>(
     () => (replyTo
@@ -769,21 +771,6 @@ export default function ComposeScreen({ route, navigation }: Props) {
     inputSetterFor(field)('');
   };
 
-  React.useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const list = await getIdentities();
-        if (!cancelled) setIdentities(list);
-      } catch (e) {
-        if (!cancelled) {
-          setIdentityError(e instanceof Error ? e.message : 'Failed to load identities');
-        }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
   // Once the identities are known, recompute the reply recipients so every
   // own alias is dropped from a reply-all (the initial seed only knew the
   // login address). Skipped when the user already edited the fields.
@@ -918,8 +905,14 @@ export default function ComposeScreen({ route, navigation }: Props) {
   // that address as a From override; otherwise the preferred ("Use as
   // default") identity, else the one matching the active account.
   React.useEffect(() => {
-    if (selectedIdentityId || identities.length === 0) return;
+    if (identities.length === 0) return;
     const activeEmail = useAccountStore.getState().getActiveAccount()?.email || jmapClient.username;
+    if (inboxSenders) {
+      if (identities.some(identity => identity.id === selectedIdentityId)) return;
+      setSelectedIdentityId(findComailIdentityId(identities, inboxSummary?.defaultFrom ?? '', replyTo, draft?.from?.[0]));
+      return;
+    }
+    if (selectedIdentityId) return;
     const preferredId = preferredIdentityIds[jmapClient.accountId];
     const defaultIdentity =
       identities.find((i) => i.id === preferredId)
@@ -961,11 +954,11 @@ export default function ComposeScreen({ route, navigation }: Props) {
   const primaryIdentity = React.useMemo(() => {
     if (identities.length === 0) return null;
     const activeEmail = useAccountStore.getState().getActiveAccount()?.email || jmapClient.username;
-    const defaultIdentity = identities.find(
-      (i) => i.email.toLowerCase() === activeEmail?.toLowerCase()
-    ) ?? identities[0];
+    const defaultIdentity = inboxSenders
+      ? identities.find(identity => identity.email.toLowerCase() === inboxSummary?.defaultFrom.toLowerCase()) ?? null
+      : identities.find((i) => i.email.toLowerCase() === activeEmail?.toLowerCase()) ?? identities[0];
     return identities.find((i) => i.id === selectedIdentityId) ?? defaultIdentity;
-  }, [identities, selectedIdentityId]);
+  }, [identities, selectedIdentityId, inboxSenders, inboxSummary]);
 
   // An alias without a signature falls back to the primary identity's.
   const signatureIdentity = React.useMemo(
@@ -1116,14 +1109,13 @@ export default function ComposeScreen({ route, navigation }: Props) {
   const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSaveAtRef = React.useRef(0);
   const allowLeaveRef = React.useRef(false);
-  const ownerAccountIdRef = React.useRef(useAuthStore.getState().activeAccountId);
   const [composeId] = React.useState(generateUUID);
   const closedWithKeptDraftRef = React.useRef(false);
   React.useEffect(() => {
     composerOpened(composeId);
     return () => {
       composerClosed(composeId);
-      const accountId = ownerAccountIdRef.current;
+      const accountId = ownerAccountId;
       if (!accountId) return;
       if (allowLeaveRef.current && !closedWithKeptDraftRef.current) {
         void forgetRescuedDraft(accountId, composeId).catch(error => console.warn('[compose] recovery cleanup failed', error));
@@ -1255,6 +1247,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
 
   const senderAddress = React.useCallback((identity: Identity): { from: EmailAddress; envelopeMailFrom?: string } => {
     const name = sanitizeDisplayName(identity.name);
+    if (inboxSenders) return { from: name ? { name, email: identity.email } : { email: identity.email } };
     let from: EmailAddress;
     if (fromOverride?.email.trim()) {
       const overrideName = sanitizeDisplayName(fromOverride.name);
@@ -1267,7 +1260,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
     // the identity's envelope sender.
     const envelopeMailFrom = from.email.toLowerCase() !== identity.email.toLowerCase() ? identity.email : undefined;
     return { from, envelopeMailFrom };
-  }, [fromOverride, subAddressTag, subAddressDelimiter]);
+  }, [fromOverride, subAddressTag, subAddressDelimiter, inboxSenders]);
 
   const buildOutgoing = React.useCallback((identity: Identity, liveHtml: string, opts: { forDraft: boolean }): OutgoingEmail => {
     const { from, envelopeMailFrom } = senderAddress(identity);
@@ -1363,7 +1356,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
     setDraftStatus('saving');
     try {
       const outgoing = buildOutgoing(identity, html, { forDraft: true });
-      const accountId = ownerAccountIdRef.current;
+      const accountId = ownerAccountId;
       if (!accountId) throw new AuthenticationError('The draft account is no longer available');
       const saved = await saveDraftWithRecovery(accountId, {
         id: composeId, savedAt: Date.now(), outgoing, draftsMailboxId: draftsMailbox.id,
@@ -2199,6 +2192,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
     setSending(true);
     try {
       const outgoing = buildOutgoing(primaryIdentity, liveBodyHtml, { forDraft: false });
+      await checkSender(outgoing.from[0]?.email ?? '');
       const result = await sendEmail(
         outgoing,
         primaryIdentity.id,
@@ -2301,10 +2295,11 @@ export default function ComposeScreen({ route, navigation }: Props) {
     : 'email_composer.new_message';
 
   const fromDisplay = React.useMemo(() => {
+    if (!accountCurrent) return t('email_composer.original_account', 'Return to the original account');
     if (!primaryIdentity) return identityError ? t('email_composer.identity_unavailable', 'Identity unavailable') : t('common.loading', 'Loading...');
     const { from } = senderAddress(primaryIdentity);
     return from.name ? `${from.name} <${from.email}>` : from.email;
-  }, [primaryIdentity, identityError, senderAddress, t]);
+  }, [primaryIdentity, identityError, senderAddress, t, accountCurrent]);
 
   const draftStatusText =
     savingDraft || draftStatus === 'saving' ? t('email_composer.saving', 'Saving...')
@@ -2475,7 +2470,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
             <Text style={[styles.fieldLabel, fieldLabelWidth]} numberOfLines={1}>{t('email_composer.from', 'From')}</Text>
             <Pressable
               onPress={openIdentityPicker}
-              onLongPress={openFromOptions}
+              onLongPress={inboxSenders ? undefined : openFromOptions}
               disabled={identities.length <= 1 && !primaryIdentity}
               style={styles.fieldContent}
             >
@@ -2484,7 +2479,7 @@ export default function ComposeScreen({ route, navigation }: Props) {
               </Text>
               {identities.length > 1 && <ChevronDown size={14} color={c.textMuted} />}
             </Pressable>
-            {!!primaryIdentity && (
+            {!!primaryIdentity && !inboxSenders && (
               <Pressable
                 onPress={openFromOptions}
                 hitSlop={8}
@@ -2496,6 +2491,15 @@ export default function ComposeScreen({ route, navigation }: Props) {
               </Pressable>
             )}
           </View>
+
+          {accountCurrent && identityError ? (
+            <View>
+              <Text accessibilityRole="alert" style={{ color: c.error }}>{identityError}</Text>
+              <Pressable onPress={retryIdentities} accessibilityRole="button" accessibilityLabel={t('email_composer.retry_identities', 'Retry loading identities')}>
+                <Text style={styles.fromText}>{t('common.retry', 'Retry')}</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {renderRecipientField('to', t('email_composer.to', 'To'), t('email_composer.to_placeholder', 'Recipient email addresses'), 6)}
           {ccVisible && renderRecipientField('cc', t('email_composer.cc', 'Cc'), t('email_composer.cc_placeholder', 'Cc recipients'), 5)}

@@ -196,8 +196,7 @@ export function planGroupAccepted(local: LocalGroup, server: ContactCardWire, ct
   const raw: WriteRow = { [Groups.SOURCE_ID]: identity, [Groups.SYNC3]: null, [Groups.SYNC4]: null, ...cardColumns(server, ctx) };
   const title = groupTitle(server);
   const keepDirtyOps = { ref: identity, ops: [updateGroup(local, raw)] };
-  // A rename the server still lacks (the upload it accepted was another one, a membership
-  // patch) stays the device's: title and DIRTY are kept, and it uploads against the new shadow.
+  // A non-blank local rename that the server still lacks (for example, when the accepted upload was a membership patch) stays on the device: keep title and DIRTY so it uploads against the new shadow.
   const shadowTitle = groupTitle(local.shadow);
   const renamed = local.dirty && !!local.title?.trim() && !sameCell(local.title, shadowTitle);
   if (renamed && sameCell(title, shadowTitle)) {

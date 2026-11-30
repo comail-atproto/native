@@ -396,8 +396,8 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect, initialT
     selectPage(tab.id, sub.label);
   };
 
-  // On a wide window the section list and the open page sit side by side;
-  // the first page is open from the start, so the right side is never empty.
+  // In split layout, the section list and active page sit side by side.
+  // Default to Account (or the first available scoped tab) when no tab is selected so the detail pane is not empty.
   const firstTab: Tab | null = scopedTabs
     ? groupedTabs.flatMap((g) => g.items).find((tab) => tab.implemented && !unavailableTabs.has(tab.id))?.id ?? null
     : 'account';

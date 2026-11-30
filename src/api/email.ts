@@ -8,6 +8,8 @@ import { sanitizeDisplayName } from '../lib/rfc5322-mailbox';
 import { generateMessageId, stripMessageIdBrackets } from '../lib/email-threading';
 import { buildMdnMessage, type MdnOptions } from '../lib/mdn';
 import { hasTruncatedDisplayedBody } from '../lib/email-body';
+import { getComailInboxSummary } from './comail-account';
+import { assertComailSender } from '../lib/reply-identity';
 
 export const EMAIL_LIST_PROPERTIES = [
   'id', 'threadId', 'mailboxIds', 'keywords', 'size',
@@ -1564,6 +1566,18 @@ export interface SendEmailOptions {
   accountId?: string;
 }
 
+async function checkComailSenders(emails: string[]): Promise<void> {
+  const account = jmapClient.comailAccount;
+  if (!account) return;
+  const accountId = jmapClient.accountId;
+  const summary = await getComailInboxSummary();
+  if (jmapClient.comailAccount !== account || jmapClient.accountId !== accountId)
+    throw new Error('The active account changed. Reopen the message.');
+  if (summary) {
+    for (const email of emails.length ? emails : ['']) assertComailSender(summary, account.did, email);
+  }
+}
+
 export async function sendEmail(
   email: OutgoingEmail,
   identityId: string,
@@ -1575,6 +1589,10 @@ export async function sendEmail(
   opts?: SendEmailOptions,
 ): Promise<SendEmailResult> {
   const accountId = opts?.accountId ?? jmapClient.accountId;
+  if (jmapClient.comailAccount) await checkComailSenders([
+    ...email.from.map(from => from.email),
+    ...(email.envelopeMailFrom ? [email.envelopeMailFrom] : []),
+  ]);
   const emailCreate = buildEmailCreate(email);
   if (jmapClient.isPDSMail) {
     if (accountId !== jmapClient.accountId) throw new Error('Choose the account that owns this message');
@@ -1841,8 +1859,8 @@ export interface ScheduledEmail {
 // send time is still in the future, joined with a light Email/get so the UI
 // can show subject/recipients. Covers every account that can hold mail: a
 // send from a shared identity is held in the shared account, where a
-// primary-only lookup never found it, so it could not be cancelled (webmail
-// #874). Empty when no account supports FUTURERELEASE.
+// primary-only lookup would not find it for cancellation. Empty when no
+// account supports FUTURERELEASE.
 export async function listScheduledEmails(): Promise<ScheduledEmail[]> {
   if (jmapClient.isPDSMail) {
     const accountId = jmapClient.accountId;
@@ -2138,6 +2156,7 @@ export interface SendReadReceiptOptions extends MdnOptions {
  */
 export async function sendReadReceipt(opts: SendReadReceiptOptions): Promise<string> {
   const accountId = opts.accountId ?? jmapClient.accountId;
+  if (jmapClient.comailAccount) await checkComailSenders([opts.fromEmail]);
   const raw = buildMdnMessage(opts);
   const bytes = new TextEncoder().encode(raw);
   // Lazy: blob.ts pulls in expo-file-system, which this module otherwise

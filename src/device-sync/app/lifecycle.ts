@@ -602,8 +602,8 @@ async function reconcile(): Promise<void> {
       await deviceSyncSignedIn(registryId);
       continue;
     }
-    // Android is the source of truth: an authority turned on in Android
-    // Settings counts as on in the app too.
+    // Adopt automatic sync enabled in Android Settings. Turning it off
+    // there leaves the app’s existing setting in place.
     const enabled = { ...entry.enabled };
     let changed = entry.androidAccountName !== account.name || !!entry.removedInAndroidSettings;
     try {

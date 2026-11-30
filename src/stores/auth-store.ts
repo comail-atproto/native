@@ -231,11 +231,11 @@ async function syncComailProfile(accountId: string): Promise<void> {
   if (profile && jmapClient.comailAccount === account) registry.rememberComailProfile(profile, accountId);
 }
 
-// Refresh the registry's display name / address from the server (#900): the
-// primary identity first, then the Stalwart account's "Full name" when the
-// account advertises the extension. Read from x:AccountSettings, which every
-// user can read; x:Account/get is refused to everyone but admins. Fire-and-
-// forget; a failure keeps whatever the registry already had.
+// Refresh the registry's display name and address from the server: the
+// primary identity first, overridden by the Stalwart account's "Full name"
+// when the account advertises the extension. Read from x:AccountSettings,
+// which every user can read. X:Account/get is refused to everyone but admins.
+// Fire-and-forget. A failure keeps whatever the registry already had.
 async function syncAccountDisplayName(accountId: string): Promise<void> {
   void syncComailProfile(accountId);
   try {
@@ -942,12 +942,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   clearError: () => set({ error: null }),
 }));
 
-// A 401 on a live session (revoked password/token, expired refresh token)
-// used to leave the user on a dead session until relaunch: nothing outside
-// the login flow handled `AuthenticationError`, and `retrySession` bailed
-// because `session` was still the stale object. Drop the session and retry
-// once; if the credentials really are dead, `retrySession` evicts the
-// account and shows the login screen with "Session expired".
+// On a 401 during a live session (revoked password/token, expired refresh
+// token), clear `session` so `retrySession` does not bail out on the stale
+// object, then retry once. If the credentials are no longer valid,
+// `retrySession` evicts the account and shows the login screen with
+// "Session expired".
 let authFailureInFlight = false;
 jmapClient.onAuthFailure(() => {
   if (authFailureInFlight) return;
