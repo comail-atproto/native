@@ -63,8 +63,8 @@ function changedRawColumns(local: LocalContact, values: WriteRow): WriteRow {
       out[column] = value;
     }
   }
-  // The providers never return the read-only flag, so it can't be compared:
-  // it goes along whenever the raw contact is written anyway.
+  // Provider queries omit RAW_CONTACT_IS_READ_ONLY, so local state cannot be
+  // compared against it; include it whenever other raw contact columns change.
   if (Object.keys(out).length && RawContacts.RAW_CONTACT_IS_READ_ONLY in values) {
     out[RawContacts.RAW_CONTACT_IS_READ_ONLY] = values[RawContacts.RAW_CONTACT_IS_READ_ONLY];
   }

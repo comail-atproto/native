@@ -35,9 +35,10 @@ export async function comailFetch(
   if (!account.groupwareEnabled && /^\/(calendar|contacts|files)\//.test(path))
     throw new Error('Groupware is not enabled for this Comail account.');
   if (
-    !/^\/(calendar|contacts|files|mail|app-passwords|access-approvals)(\/[A-Za-z0-9_-]+)*$/.test(
+    !/^\/(calendar|contacts|files|mail|app-passwords|access-approvals|inbox-summary)(\/[A-Za-z0-9_-]+)*$/.test(
       path,
     ) ||
+    (path.startsWith('/inbox-summary') && path !== '/inbox-summary') ||
     path.includes('..')
   )
     throw new Error('Invalid Comail service path.');

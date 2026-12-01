@@ -1273,14 +1273,10 @@ export class JMAPClient {
     return id || this.accountId;
   }
 
-  // ── Scheduled send (FUTURERELEASE) ────────────────────
-  // The JMAP submission capability advertises `maxDelayedSend` (max hold in
-  // seconds) and a `submissionExtensions` map; FUTURERELEASE support is what
-  // lets us defer delivery via the SMTP HOLDFOR parameter. Both are account
-  // capabilities (RFC 8621 §1.3.2) - Stalwart only advertises them in
-  // `accountCapabilities`, so a session-level read found nothing and turned
-  // scheduled send, the undo-send delay and the Scheduled view off (#57).
-  // Mirrors the webmail implementation so behaviour stays in sync.
+  // Scheduled send uses the account’s JMAP submission capability.
+  // Read maxDelayedSend and submissionExtensions from accountCapabilities
+  // (RFC 8621 §1.3.2). FUTURERELEASE lets the SMTP relay schedule
+  // delivery with HOLDFOR.
 
   /**
    * The account whose submission capability applies to a send from

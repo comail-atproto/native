@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, Text, View } from 'react-native';
 import { AccountSettings } from './AccountSettings';
+import { ComailInboxSettings } from './ComailInboxSettings';
 import { SettingsSection } from './settings-section';
 import Button from '../Button';
 import Input from '../Input';
@@ -106,6 +107,7 @@ function ComailServices() {
   };
   return (
     <View style={{ gap: 20 }}>
+      <ComailInboxSettings />
       <SettingsSection title="Comail identity">
         <Text selectable style={{ color: colors.text }}>
           {identity?.did ?? jmapClient.comailAccount?.did}

@@ -71,7 +71,7 @@ function currentAccountId(): string | null {
 }
 
 // webcal:// and webcals:// are just iCalendar over HTTP(S) — clients map
-// them to https. Credentials embedded in the URL (#275) are moved into an
+// them to https. Credentials embedded in the URL are moved into an
 // Authorization header because RN's WHATWG fetch rejects userinfo in URLs.
 export function normalizeFeedUrl(url: string): { url: string; headers: Record<string, string> } {
   let normalized = url.trim().replace(/^webcals?:\/\//i, 'https://');

@@ -262,7 +262,7 @@ function planUpload(local: LocalEvent, ctx: CalendarContext): Plan {
 
   if (local.deleted) {
     if (isNew) {
-      // Never created (or its outcome unknown): destroy whatever carries the pending uid, else just purge.
+      // Never confirmed on the server: destroy by pending UID if assigned, otherwise purge local rows.
       const uid = local.split === 'clone' ? null : local.pending?.uid ?? pendingUidOf(local.syncId);
       if (!uid) return { kind: 'purge', ops: purgeGroup(local) };
       return { kind: 'upload', actions: [{ kind: 'destroy', id: null, uid }] };

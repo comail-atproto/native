@@ -15,7 +15,8 @@ import { jmapClient } from '../../api/jmap-client';
 import { buildReplyRecipients } from '../../lib/reply-recipients';
 import { buildReplySubject } from '../../lib/subject-prefix';
 import { computeReplyThreadingHeaders } from '../../lib/email-threading';
-import { resolveReplyIdentity } from '../../lib/reply-identity';
+import { findComailIdentityId, resolveReplyIdentity } from '../../lib/reply-identity';
+import { useSendIdentities } from '../../lib/use-send-identities';
 import { signatureIdentityFor, signPlainTextReply } from '../../lib/signature-utils';
 import { pickEmailBody, plainTextBody } from '../../lib/email-body';
 import { htmlToPlainText } from '../../lib/compose-html';
@@ -46,34 +47,34 @@ export function QuickReplyBox({ email, jmapAccountId, onMoreOptions, onSent, onF
   const t = useLocaleStore((s) => s.t);
   const locale = useLocaleStore((s) => s.locale);
   const timeFormat = useSettingsStore((s) => s.timeFormat);
-  const identities = useSettingsStore((s) => s.identities);
+  const configured = useSettingsStore((s) => s.identities);
+  const { identities, ownEmails, inboxSummary, comailAccount, checkSender,
+    identityError, accountCurrent, retryIdentities } = useSendIdentities(configured);
+  const inboxSenders = comailAccount && inboxSummary !== null;
   const sendDelaySeconds = useSettingsStore((s) => s.sendDelaySeconds);
   const signaturePosition = useSettingsStore((s) => s.signaturePosition);
   const signatureSeparatorEnabled = useSettingsStore((s) => s.signatureSeparatorEnabled);
   const mailboxes = useEmailStore((s) => s.mailboxes);
   const [text, setText] = React.useState('');
   const [sending, setSending] = React.useState(false);
+  const sendingRef = React.useRef(false);
 
   React.useEffect(() => { setText(''); }, [email.id]);
 
   const from = email.from?.[0];
+  // This box has no From row, so it cannot show a catch-all From rewrite.
+  const resolved = inboxSenders
+    ? { identityId: findComailIdentityId(identities, inboxSummary?.defaultFrom ?? '', email) }
+    : resolveReplyIdentity(identities, {
+      from, to: email.to ?? undefined, cc: email.cc ?? undefined, bcc: email.bcc ?? undefined,
+    }, { ownEmails, catchAll: false });
+  const identity = identities.find((i) => i.id === resolved?.identityId) ?? (inboxSenders ? undefined : identities[0]);
+  const canSend = !!text.trim() && !sending && !!identity;
   if (!from?.email || email.keywords?.$draft) return null;
 
   const send = async () => {
     const body = text.trim();
-    if (!body || sending) return;
-    const ownEmails = identities.map((i) => i.email).filter(Boolean);
-    // The own identity the message was delivered to (or, for our own message,
-    // the one that sent it). Never the catch-all From rewrite: this box has no
-    // From row to show or correct it.
-    const resolved = resolveReplyIdentity(identities, {
-      from, to: email.to ?? undefined, cc: email.cc ?? undefined, bcc: email.bcc ?? undefined,
-    }, { ownEmails, catchAll: false });
-    const identity = identities.find((i) => i.id === resolved?.identityId) ?? identities[0];
-    if (!identity) {
-      Alert.alert(t('common.error', 'Error'), t('email_viewer.unsubscribe_banner.no_identity', 'No sending identity available'));
-      return;
-    }
+    if (!canSend || !identity || sendingRef.current) return;
     // Sent/Drafts of the account the reply is submitted from: the message's.
     const scoped = mailboxesOfAccount(mailboxes, jmapAccountId);
     const sent = scoped.find((m) => m.role === 'sent');
@@ -82,6 +83,7 @@ export function QuickReplyBox({ email, jmapAccountId, onMoreOptions, onSent, onF
       Alert.alert(t('common.error', 'Error'), t('email_composer.no_sent_folder', 'No Sent folder found'));
       return;
     }
+    sendingRef.current = true;
     setSending(true);
     try {
       const recipients = buildReplyRecipients(
@@ -103,6 +105,7 @@ export function QuickReplyBox({ email, jmapAccountId, onMoreOptions, onSent, onF
       });
       const threading = computeReplyThreadingHeaders(email);
       const holdFor = jmapClient.undoSendHold(sendDelaySeconds, jmapAccountId);
+      await checkSender(identity.email);
       const result = await sendEmail(
         {
           from: [{ name: identity.name, email: identity.email }],
@@ -142,12 +145,21 @@ export function QuickReplyBox({ email, jmapAccountId, onMoreOptions, onSent, onF
     } catch (err) {
       Alert.alert(t('email_composer.send_failed', 'Failed to send'), err instanceof Error ? err.message : String(err));
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
 
   return (
     <View style={styles.box}>
+      {accountCurrent && identityError ? (
+        <View>
+          <Text accessibilityRole="alert" style={{ color: c.error }}>{identityError}</Text>
+          <Pressable onPress={retryIdentities} accessibilityRole="button" accessibilityLabel={t('email_composer.retry_identities', 'Retry loading identities')}>
+            <Text style={styles.moreText}>{t('common.retry', 'Retry')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
       <TextInput
         // No full-screen keyboard in landscape: it would hide the suggestions
         // and the text around the field.
@@ -168,12 +180,12 @@ export function QuickReplyBox({ email, jmapAccountId, onMoreOptions, onSent, onF
           <Text style={styles.moreText}>{t('email_viewer.more_options', 'More options')}</Text>
         </Pressable>
         <Pressable
-          style={[styles.send, (!text.trim() || sending) && styles.sendDisabled]}
+          style={[styles.send, !canSend && styles.sendDisabled]}
           onPress={send}
-          disabled={!text.trim() || sending}
+          disabled={!canSend}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityState={{ disabled: !text.trim() || sending, busy: sending }}
+          accessibilityState={{ disabled: !canSend, busy: sending }}
         >
           {sending ? <ActivityIndicator size="small" color={c.primaryForeground} /> : <Send size={14} color={c.primaryForeground} />}
           <Text style={styles.sendText}>{sending ? t('email_viewer.sending', 'Sending...') : t('email_viewer.send', 'Send')}</Text>

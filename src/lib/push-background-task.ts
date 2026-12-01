@@ -60,9 +60,10 @@ async function emailNotificationsAllowed(): Promise<boolean> {
   }
 }
 
-// The "Sender Favicons" setting covers notification icons as well as the
-// in-app avatars: with it off the tray shows initials, and the sender's domain
-// and the device's IP never reach the icon service. Off when unreadable.
+// The "Sender Favicons" setting covers notification icons as well as in-app
+// avatars. When off, the tray shows initials, and the sender's domain and
+// device IP never reach the icon service. Defaults to on when unset, or off
+// if storage cannot be read.
 export async function senderFaviconsAllowed(): Promise<boolean> {
   try {
     const raw = await AsyncStorage.getItem(SETTINGS_STORAGE_KEY);

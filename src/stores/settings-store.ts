@@ -175,9 +175,9 @@ interface PersistedSettings {
   // (the JMAP Email/query sorts by receivedAt).
   mailSortAscending: boolean;
   disableThreading: boolean;
-  // Configurable list order (#718): presets / up to 3 levels mapped onto the
-  // JMAP sort, applied to the Inbox only or to every folder. Same shape as
-  // the webmail so a settings blob round-trips.
+  // Configurable list order: presets / up to 3 levels mapped onto the JMAP
+  // sort, applied to the Inbox only or to every folder. Same shape as the
+  // webmail so a settings blob round-trips.
   messageListOrder: SortLevel[];
   messageListOrderScope: MessageListOrderScope;
   // Load sender favicons inside Junk (off by default, webmail 1.5.1).
@@ -230,7 +230,7 @@ interface PersistedSettings {
   showTasksOnCalendar: boolean;
   // Per-viewer color overrides for shared calendars, keyed by
   // sharedCalendarColorKey(). Lets the user recolor calendars shared with
-  // them without changing the owner's color (parity with webmail #345).
+  // them without changing the owner's color.
   sharedCalendarColors: Record<string, string>;
 
   // Files

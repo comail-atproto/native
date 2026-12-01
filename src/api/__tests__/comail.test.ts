@@ -88,3 +88,15 @@ it('discards an in-flight service reply after signing back into the same account
   });
   await expect(comailFetch(client, '/contacts/book')).rejects.toThrow('account changed');
 });
+
+it('reads the exact summary route with native credentials even with groupware disabled', async () => {
+  const client = connection();
+  client.comailAccount!.groupwareEnabled = false;
+  request.mockResolvedValueOnce(new Response('{}'));
+  await comailFetch(client, '/inbox-summary');
+  expect(request).toHaveBeenLastCalledWith('https://inbox.comail.at/webmail/native/inbox-summary', expect.objectContaining({
+    headers: expect.objectContaining({ Authorization: client.authHeader, 'X-Comail-Native-Session': 'synthetic-native-session', 'X-Comail-Mail-Protocol': '1' }),
+  }));
+  for (const path of ['/inbox-summary/other', '/inbox-summary?did=other', '/inbox-summary/../mail'])
+    await expect(comailFetch(client, path)).rejects.toThrow('Invalid');
+});

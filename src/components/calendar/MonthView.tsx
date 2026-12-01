@@ -33,7 +33,7 @@ import { displayNow } from '../../lib/calendar-timezone';
 
 type WeekStart = 0 | 1 | 6;
 
-// Height of a week row with dots, and with event chips (#666). The freely
+// Height of a week row with dots, and with event chips. The freely
 // scrolling month uses them as fixed row heights.
 export const MONTH_ROW_HEIGHT = 54;
 export const MONTH_ROW_HEIGHT_CHIPS = 74;

@@ -7,11 +7,9 @@
 //   - archive:   file into Archive with the user's year/month auto-foldering
 //   - destroy:   permanently delete the message
 //
-// Because each primitive assigns a target state rather than a delta, replaying
-// it is safe regardless of the server's current state, so we can coalesce
-// repeated edits to the same message (last-write-wins) and retry on a flaky
-// connection without corrupting anything. Keyword ops name only the keywords
-// the user changed, so replay never touches ones another client set meanwhile.
+// Each operation records the intended result so the app can retry it
+// after a connection failure. Replaying keywords changes only the ones
+// the user edited, preserving unrelated changes from other clients.
 //
 // When the device is online and nothing is already queued for a message, the
 // op runs immediately (preserving today's behaviour, including surfacing real

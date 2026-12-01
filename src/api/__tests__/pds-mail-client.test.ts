@@ -352,6 +352,7 @@ it('sends native composer MIME and Bcc envelope only through the PDS bridge', as
   let saved: Record<string, unknown> | undefined;
   let submitted: Record<string, unknown> | undefined;
   fetch.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/webmail/native/inbox-summary')) return Response.json({ error: 'not_found' }, { status: 404 });
     if (String(url).endsWith('/webmail/native/mail/bootstrap')) return Response.json({ did, mailbox: 'reader@comail.at', identities: ['reader@comail.at'],
       capabilities: { messageCreate: true, draftReplace: true, messageRead: true, parsedMessageRead: true, inventory: true, submission: true, nativeSubmission: true } });
     if (String(url).endsWith('/webmail/native/mail/messages')) {
@@ -372,7 +373,7 @@ it('sends native composer MIME and Bcc envelope only through the PDS bridge', as
   expect(submitted?.recipients).toEqual(['to@other.test', 'hidden@other.test']);
   expect(Buffer.from(saved!.raw as string, 'base64').toString()).toContain('Bcc: <hidden@other.test>');
   expect(submitted).toMatchObject({ logicalMessageId: 'sent-1', fingerprint: 'version-1', sender: 'reader@comail.at', recipients: ['to@other.test', 'hidden@other.test'] });
-  expect(fetch.mock.calls.every(([url]) => String(url).includes('/webmail/native/mail/'))).toBe(true);
+  expect(fetch.mock.calls.every(([url]) => String(url).includes('/webmail/native/mail/') || String(url).endsWith('/webmail/native/inbox-summary'))).toBe(true);
 });
 
 it.each(['failed', 'ambiguous', 'partial'] as const)('keeps the draft and reports a recovered %s delivery result', async status => {
@@ -380,6 +381,7 @@ it.each(['failed', 'ambiguous', 'partial'] as const)('keeps the draft and report
   const did = 'did:plc:abcdefghijklmnopqrstuvwx';
   let submitted: Record<string, unknown> | undefined;
   fetch.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/webmail/native/inbox-summary')) return Response.json({ error: 'not_found' }, { status: 404 });
     const operation = String(url).split('/webmail/native/mail/')[1];
     if (operation === 'bootstrap') return Response.json({ did, mailbox: 'reader@comail.at', identities: ['reader@comail.at'],
       capabilities: { messageCreate: true, draftReplace: true, messageRead: true, parsedMessageRead: true, inventory: true, submission: true, nativeSubmission: true } });

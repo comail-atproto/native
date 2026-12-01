@@ -22,6 +22,13 @@ describe('replyComposeParams', () => {
     expect(params?.replyTo?.from.email).toBe('petra@example.net');
   });
 
+  it('preserves Bcc in the reply context without adding outgoing recipients', () => {
+    const bcc = [{ email: 'team@custom.test' }];
+    const params = replyComposeParams('reply', { ...source, bcc });
+    expect(params?.replyTo?.bcc).toEqual(bcc);
+    expect(params?.prefillBcc).toBeUndefined();
+  });
+
   it('adds nothing when nothing was typed', () => {
     expect(replyComposeParams('reply', source)?.prefillBody).toBeUndefined();
     expect(replyComposeParams('reply', source, undefined, '   ')?.prefillBody).toBeUndefined();

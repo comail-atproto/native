@@ -9,7 +9,7 @@ import { matchesContactSearch } from '../lib/contact-utils';
 const USING = [CAPABILITIES.CORE, CAPABILITIES.CONTACTS];
 
 // Stalwart's default property list for AddressBook/get omits shareWith, so
-// existing shares would be invisible after a fresh login (webmail #257).
+// existing shares would be invisible after a fresh login.
 const ADDRESS_BOOK_PROPERTIES = [
   'id',
   'name',
@@ -244,8 +244,8 @@ export async function createContact(
       create: {
         'new-contact': {
           ...data,
-          // Stalwart stores the card without one if omitted (#644), which
-          // breaks group membership and CardDAV round-trips.
+          // Stalwart stores the card without a uid if omitted, which breaks group
+          // membership and CardDAV round-trips.
           uid: data.uid || `urn:uuid:${generateUUID()}`,
           addressBookIds: { [addressBookId]: true },
         },

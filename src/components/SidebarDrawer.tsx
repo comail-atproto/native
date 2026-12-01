@@ -393,8 +393,8 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
     })();
   }, [mailboxes]);
 
-  // The server's Scheduled folder is hidden while the virtual row stands in
-  // for it (#495) — only when the server can actually schedule sends.
+  // Hide the server's Scheduled folder while the virtual row stands in
+  // for it, only when the server supports delayed send.
   const hideOwnRoles = React.useMemo(
     () => (jmapClient.hasDelayedSend() ? HIDDEN_WITH_VIRTUAL_ROW : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -449,10 +449,10 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
   }, [setFilters, onClose]);
 
   // Tag counts: one query pair per tag and account. A tag view lists the
-  // tagged mail of the own and the shared accounts, so its badge counts all
-  // of them (#1038). They are cached until an Email change is reported
-  // (PF6): opening the drawer costs no request when nothing changed, and
-  // while it is open a change refreshes them.
+  // tagged mail of the own and shared accounts, so its badge counts all
+  // of them. Counts are cached until an Email change is reported:
+  // opening the drawer costs no request when nothing changed, and
+  // a change while it is open refreshes them.
   const tagAccountsKey = React.useMemo(() => spannedAccounts(mailboxes).join('|'), [mailboxes]);
   React.useEffect(() => {
     if (!visible || !tagsExpanded || keywordDefs.length === 0 || !activeAccountId || !jmapClient.isConnected) return;
@@ -1054,8 +1054,6 @@ export default function SidebarDrawer({ visible, onClose, docked = false }: Side
             <Pressable
               style={styles.sectionSettings}
               hitSlop={8}
-              // Opens the folder settings; it used to navigate to the screen
-              // already shown, which only closed the drawer.
               onPress={() => {
                 onClose();
                 setPendingSettingsTab('folders');

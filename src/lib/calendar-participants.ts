@@ -196,10 +196,10 @@ export function getParticipantList(
   const resolveName = options?.resolveName;
 
   // The same address can legitimately arrive twice: the organizer as both the
-  // ORGANIZER-derived participant and an ATTENDEE line (server-side
-  // scheduling, or events written before #731), or an attendee pasted twice.
-  // Render each address once by folding later entries into the first-seen
-  // one — otherwise every list and count shows a phantom participant.
+  // ORGANIZER-derived participant and an ATTENDEE line (for example, from
+  // server-side scheduling), or an attendee pasted twice. Render each address
+  // once by folding later entries into the first-seen one so lists and counts
+  // do not show a duplicate participant.
   const list: ParticipantInfo[] = [];
   const byEmail = new Map<string, ParticipantInfo>();
 
@@ -305,8 +305,8 @@ export function buildParticipantMap(
     kind: 'individual',
   };
 
-  // The organizer already has an entry above, and an address must not appear
-  // twice in the invite list, so drop both cases case-insensitively (#731).
+  // Skip blank addresses, the organizer, and duplicate attendee addresses
+  // case-insensitively.
   const seen = new Set<string>([organizer.email.trim().toLowerCase()]);
 
   attendees.forEach((a) => {

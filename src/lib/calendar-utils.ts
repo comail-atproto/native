@@ -46,9 +46,9 @@ export function parseLocalDateTime(iso: string): Date {
 export function getEventStartDate(
   event: Pick<CalendarEvent, 'start' | 'utcStart' | 'showWithoutTime' | 'timeZone'>,
 ): Date {
-  // Prefer utcStart for timed events but fall back to start if utcStart is
-  // missing or unparseable — a malformed utcStart used to surface as an
-  // Invalid Date that silently dropped the event from every view (#316).
+  // Prefer utcStart for timed events, falling back to start if utcStart is
+  // missing or unparseable so a malformed utcStart does not produce an
+  // Invalid Date that drops the event from every view.
   if (!event.showWithoutTime && event.utcStart) {
     const utc = parseISO(event.utcStart);
     if (!isNaN(utc.getTime())) return toDisplayDate(utc);
@@ -373,7 +373,7 @@ export function buildWeekSegmentsRaw(
 
 // Timed events that fill whole days of `weekDays` (consecutive days), as
 // segments. Each event is only tested on the days it spans, not on every
-// day: the freely scrolling week and day grids hand in months of days (#759).
+// day: the freely scrolling week and day grids hand in months of days.
 export function buildTimedFullDayWeekSegments(
   events: CalendarEvent[],
   weekDays: Date[],
@@ -415,11 +415,10 @@ export function buildTimedFullDayWeekSegments(
 }
 
 // ─── Overlapping timed-event layout (cluster-based packing) ──
-// Webmail rewrote this to track clusters: a new cluster starts when an event
-// begins after every prior event has ended. Within a cluster every event gets
-// the same `totalColumns`; across clusters, events get to use the full width
-// they actually need. The previous global packing forced an event with no
-// neighbors at 17:00 to share columns with a 9am cluster - visible squish.
+// A new cluster starts when an event begins after every prior event has ended.
+// Within a cluster every event gets the same `totalColumns`; across clusters,
+// events use the full width they need so an isolated event does not share
+// columns with an earlier cluster.
 export interface TimedEventLayout {
   event: CalendarEvent;
   column: number;

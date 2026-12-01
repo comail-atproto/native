@@ -75,10 +75,10 @@ function uploadUrlFor(accountId: string): string {
 //
 // The default path streams the file from disk through expo-file-system's
 // native upload task, which reports progress and can be cancelled, so large
-// videos/PDFs from the document picker no longer have to fit in JS memory
-// (webmail #162/#333). When the user has picked a client certificate the
-// native task can't present it, so we fall back to buffering the bytes and
-// posting them through the cert-aware fetch.
+// videos/PDFs from the document picker do not have to fit in JS memory.
+// When the user has picked a client certificate the native task can't
+// present it, so we fall back to buffering the bytes and posting them
+// through the cert-aware fetch.
 export async function uploadBlob(
   uri: string,
   type: string,

@@ -183,7 +183,7 @@ function joinQpSoftBreaks(lines: string[]): string[] {
   return result;
 }
 
-// Decode a UTF-8 byte array to a string. Uses the platform TextDecoder when
+// Decode a byte array to a string. Uses the platform TextDecoder when
 // present (faster, charset-aware) and otherwise falls back to a manual UTF-8
 // decode so this works under Hermes without a TextDecoder polyfill.
 function decodeBytes(bytes: number[], charset?: string): string {
@@ -575,7 +575,7 @@ function buildContact(raw: Record<string, string[]>): ContactCard | null {
       switch (propName) {
         case 'FN':
           // Keep the verbatim FN in `full` (RFC 9553): it feeds the mandatory
-          // vCard FN on re-export, which strict clients require (#430).
+          // vCard FN on re-export, which strict clients require.
           if (!card.name) {
             const parts = val.split(' ');
             const components: NameComponent[] = [];

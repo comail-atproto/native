@@ -225,7 +225,7 @@ export function normalizeSuggestions(results: RecipientSuggestion[]): RecipientS
 
 // In-flight loads shared by every caller so a cold start cannot fire two
 // AddressBook/get or ContactCard/query requests at once (Stalwart mints its
-// default collections lazily on first touch, #907) and a "trust sender" tap
+// default collections lazily on first touch) and a "trust sender" tap
 // never races the passive trusted-senders load.
 let loadGeneration = 0;
 let addressBooksPromise: Promise<void> | null = null;
@@ -568,8 +568,8 @@ export const useContactsStore = create<ContactsState>()(
           for (const id of contactIds) {
             const contact = get().contacts.find((c) => c.id === id);
             if (!contact || isGroup(contact)) continue;
-            // Members are referenced by UID (RFC 9553 §2.1.6); fall back to the
-            // id for legacy cards that never got one (#644).
+            // Members are referenced by UID (RFC 9553 §2.1.6). Fall back to
+            // originalId or id for legacy cards without a UID.
             members[contact.uid || contact.originalId || contact.id] = true;
           }
           await get().updateContact(groupId, { members });
@@ -763,8 +763,9 @@ export const useContactsStore = create<ContactsState>()(
           set({ trustedSendersLoading: true });
           trustedSendersPromise = (async () => {
             try {
-              // Must throw rather than yield [] on failure: treating a failed
-              // fetch as "no book yet" minted a duplicate on every hiccup (#730).
+              // fetchPrimaryAddressBooks must throw rather than return [] on failure:
+              // treating a failed fetch as "no book yet" would create a duplicate book
+              // when createIfMissing is true.
               const books = (await fetchPrimaryAddressBooks()) ?? [];
               // Sort so every client picks the same book when duplicates exist.
               const matches = books

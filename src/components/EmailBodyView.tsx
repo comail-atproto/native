@@ -158,8 +158,8 @@ const DARK_REINVERT_SCRIPT = `
 })();
 `;
 
-// Image fix-ups, mirroring the webmail's post-render passes:
-//  - collapse empty <td>/<div> wrappers left behind by blocked images so a
+// Image fix-ups:
+//  - collapse empty <td>/<th>/<div> wrappers left behind by blocked images so a
 //    blocked newsletter doesn't show rows of empty cells;
 //  - hide images that fail to load (dead/unreachable URLs) rather than leave
 //    the engine's broken-image glyph and alt text as stray labels.
@@ -576,10 +576,10 @@ export default function EmailBodyView({
     setAllowOnce(false);
   }, [email.id]);
 
-  // Policy-driven gate (like the webmail's `externalBlocked`): the strict CSP
-  // is in effect whenever the policy is not "allow" and the sender is not
-  // trusted, regardless of what the detection pass finds - the pass only
-  // drives the banner and the placeholder swap.
+  // Policy-driven gate: the strict CSP is in effect whenever the policy is not
+  // "allow", the sender is not trusted, and the user has not allowed images for
+  // this email (`allowOnce`), regardless of what the detection pass finds - the
+  // pass only drives the banner and the placeholder swap.
   const shouldBlock =
     !!rawHtml &&
     !trusted &&
